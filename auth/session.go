@@ -52,7 +52,18 @@ func NewSessionMiddleware(
 }
 
 // Authenticate validates the session and returns the user, or an error.
+//
+// Prefer AuthenticateWithWriter where a http.ResponseWriter is available: without
+// one, cleanup of an expired impersonation cannot be written back to the session
+// cookie, so the session stays stuck in the expired state.
 func (m *SessionMiddleware) Authenticate(r *http.Request) (*types.User, error) {
+	return m.AuthenticateWithWriter(nil, r)
+}
+
+// AuthenticateWithWriter validates the session and returns the user, or an error.
+// The writer is used to persist session changes made during authentication (i.e.
+// restoring the original user when an impersonation has expired). It may be nil.
+func (m *SessionMiddleware) AuthenticateWithWriter(w http.ResponseWriter, r *http.Request) (*types.User, error) {
 	session, err := m.sessionStore.Get(r, m.cookieName)
 	if err != nil {
 		return nil, types.NewHTTPError(http.StatusInternalServerError, "Failed to get session", err)
@@ -78,7 +89,14 @@ func (m *SessionMiddleware) Authenticate(r *http.Request) (*types.User, error) {
 				session.Values["user_id"] = originalUserIDStr
 				delete(session.Values, "impersonation_state")
 				delete(session.Values, "original_user_id")
-				session.Save(r, nil)
+
+				if w != nil {
+					if err := session.Save(r, w); err != nil {
+						log.Error().Err(err).Msg("Failed to save session while restoring user after expired impersonation")
+					}
+				} else {
+					log.Warn().Msg("No response writer available; expired impersonation state could not be cleared from the session")
+				}
 
 				// Log expiration
 				if m.auditLogger != nil {
@@ -123,7 +141,7 @@ func (m *SessionMiddleware) Authenticate(r *http.Request) (*types.User, error) {
 // RequireAuth returns middleware that requires authentication.
 func (m *SessionMiddleware) RequireAuth(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		user, err := m.Authenticate(r)
+		user, err := m.AuthenticateWithWriter(w, r)
 		if err != nil {
 			types.WriteHTTPError(w, err)
 			return
@@ -150,7 +168,7 @@ func (m *SessionMiddleware) RequireAuth(next http.HandlerFunc) http.HandlerFunc 
 // Redirects to /login on authentication failure.
 func (m *SessionMiddleware) RequireAuthHandler(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		user, err := m.Authenticate(r)
+		user, err := m.AuthenticateWithWriter(w, r)
 		if err != nil {
 			http.Redirect(w, r, "/login", http.StatusSeeOther)
 			return
