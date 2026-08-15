@@ -2,7 +2,6 @@
 package admin
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -460,7 +459,7 @@ func (h *Handlers) stopExpiredImpersonation(w http.ResponseWriter, r *http.Reque
 			"ip_address":        auth.GetClientIP(r),
 		}).WithIPAddress(auth.GetClientIP(r)).WithUserAgent(r.UserAgent())
 
-		if err := h.auditLogger.CreateAuditLog(context.Background(), auditLog); err != nil {
+		if err := h.auditLogger.CreateAuditLog(ctx, auditLog); err != nil {
 			log.Error().Err(err).Msg("Failed to create audit log for impersonation expiration")
 		}
 	}

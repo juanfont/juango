@@ -10,6 +10,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
+	"slices"
 	"strings"
 
 	"github.com/coreos/go-oidc/v3/oidc"
@@ -24,6 +26,30 @@ const (
 	// OIDCCallbackPath is the default callback path for OIDC.
 	OIDCCallbackPath = "/api/oidc/callback"
 )
+
+// microsoftIssuerHosts are the Entra ID / Azure AD sign-in hosts across Microsoft's
+// clouds, plus the legacy v1.0 issuer host. Tokens from these issuers need special
+// handling (skipped signature verification, Graph API profile photos).
+var microsoftIssuerHosts = []string{
+	"login.microsoftonline.com",        // global
+	"login.microsoftonline.us",         // US government
+	"login.microsoftonline.de",         // Germany (legacy)
+	"login.partner.microsoftonline.cn", // China (21Vianet)
+	"sts.windows.net",                  // legacy v1.0 issuer
+}
+
+// isMicrosoftIssuer reports whether the issuer URL belongs to Microsoft Entra ID.
+// It compares the parsed host against a known allowlist, so an attacker-supplied
+// issuer cannot opt into Microsoft-specific handling by embedding a magic string
+// in its path or domain name.
+func isMicrosoftIssuer(issuer string) bool {
+	u, err := url.Parse(issuer)
+	if err != nil {
+		return false
+	}
+
+	return slices.Contains(microsoftIssuerHosts, strings.ToLower(u.Hostname()))
+}
 
 // OIDCProvider handles OIDC authentication.
 type OIDCProvider struct {
@@ -66,10 +92,19 @@ func NewOIDCProvider(ctx context.Context, cfg OIDCProviderConfig) (*OIDCProvider
 		Scopes: cfg.OIDCConfig.Scopes,
 	}
 
-	// Microsoft Entra ID requires skipping signature check
+	// Microsoft Entra ID requires skipping the signature check. Match on the parsed
+	// issuer host rather than a substring: an issuer such as
+	// https://example.com/microsoft/ should not disable signature verification.
+	skipSignatureCheck := isMicrosoftIssuer(cfg.OIDCConfig.Issuer)
+	if skipSignatureCheck {
+		log.Warn().
+			Str("issuer", cfg.OIDCConfig.Issuer).
+			Msg("Microsoft Entra ID issuer detected; ID token signature verification is disabled")
+	}
+
 	verifier := provider.Verifier(&oidc.Config{
 		ClientID:                   cfg.OIDCConfig.ClientID,
-		InsecureSkipSignatureCheck: strings.Contains(cfg.OIDCConfig.Issuer, "microsoft"),
+		InsecureSkipSignatureCheck: skipSignatureCheck,
 	})
 
 	return &OIDCProvider{
@@ -107,8 +142,9 @@ func (p *OIDCProvider) UserInfo(ctx context.Context, token *oauth2.Token) (*oidc
 	return p.provider.UserInfo(ctx, oauth2.StaticTokenSource(token))
 }
 
-// ProcessCallback handles the OIDC callback and returns claims.
-func (p *OIDCProvider) ProcessCallback(ctx context.Context, code, expectedNonce string, token *oauth2.Token) (*types.OIDCClaims, error) {
+// ProcessCallback verifies the ID token from an already-exchanged OIDC token and
+// returns the resulting claims.
+func (p *OIDCProvider) ProcessCallback(ctx context.Context, expectedNonce string, token *oauth2.Token) (*types.OIDCClaims, error) {
 	// Extract the ID Token from OAuth2 token
 	rawIDToken, ok := token.Extra("id_token").(string)
 	if !ok {
@@ -148,7 +184,7 @@ func (p *OIDCProvider) ProcessCallback(ctx context.Context, code, expectedNonce 
 			pictureURL := cmp.Or(claims.ProfilePictureURL, userinfo2.Picture)
 
 			// Handle Microsoft Entra ID profile photos
-			isMicrosoft := strings.Contains(claims.Iss, "login.microsoftonline.com")
+			isMicrosoft := isMicrosoftIssuer(claims.Iss)
 			if isMicrosoft && pictureURL != "" {
 				dataURL := fetchMicrosoftGraphPhoto(ctx, token.AccessToken, pictureURL)
 				if dataURL != "" {
@@ -355,7 +391,7 @@ func (h *OIDCHandlers) CallbackHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Process callback and get claims
-	claims, err := h.provider.ProcessCallback(ctx, r.URL.Query().Get("code"), expectedNonce, token)
+	claims, err := h.provider.ProcessCallback(ctx, expectedNonce, token)
 	if err != nil {
 		types.WriteHTTPError(w, types.NewHTTPError(http.StatusInternalServerError, "Failed to process OIDC callback", err))
 		return
