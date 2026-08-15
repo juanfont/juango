@@ -48,14 +48,14 @@ func init() {
 
 // TemplateData holds all the data passed to templates
 type TemplateData struct {
-	ProjectName       string
-	ModulePath        string
-	Description       string
-	Port              int
-	ProjectNameTitle  string // Title case version
-	ProjectNameLower  string // Lowercase version
-	ProjectNameUpper  string // Uppercase version
-	JuangoVersion     string // CLI version for go.mod template
+	ProjectName      string
+	ModulePath       string
+	Description      string
+	Port             int
+	ProjectNameTitle string // Title case version
+	ProjectNameLower string // Lowercase version
+	ProjectNameUpper string // Uppercase version
+	JuangoVersion    string // CLI version for go.mod template
 }
 
 func runInit(cmd *cobra.Command, args []string) error {
@@ -90,14 +90,14 @@ func runInit(cmd *cobra.Command, args []string) error {
 
 	// Create template data
 	data := TemplateData{
-		ProjectName:       projectName,
-		ModulePath:        modulePath,
-		Description:       initFlags.description,
-		Port:              initFlags.port,
-		ProjectNameTitle:  toTitleCase(projectName),
-		ProjectNameLower:  strings.ToLower(projectName),
-		ProjectNameUpper:  strings.ToUpper(strings.ReplaceAll(projectName, "-", "_")),
-		JuangoVersion:     Version,
+		ProjectName:      projectName,
+		ModulePath:       modulePath,
+		Description:      initFlags.description,
+		Port:             initFlags.port,
+		ProjectNameTitle: toTitleCase(projectName),
+		ProjectNameLower: strings.ToLower(projectName),
+		ProjectNameUpper: strings.ToUpper(strings.ReplaceAll(projectName, "-", "_")),
+		JuangoVersion:    Version,
 	}
 
 	if data.Description == "" {

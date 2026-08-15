@@ -13,8 +13,8 @@ import (
 
 // AdminAPIHandlers provides HTTP handlers for admin user and audit log APIs.
 type AdminAPIHandlers struct {
-	userStore   auth.AdminUserStore
-	auditStore  auth.AdminAuditStore
+	userStore  auth.AdminUserStore
+	auditStore auth.AdminAuditStore
 }
 
 // NewAdminAPIHandlers creates new admin API handlers.
