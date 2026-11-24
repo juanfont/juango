@@ -19,6 +19,12 @@ func RecoveryWithLogger(logger zerolog.Logger) func(http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			defer func() {
 				if err := recover(); err != nil {
+					// A handler that panics with ErrAbortHandler is cutting the connection
+					// on purpose, usually because the body is half sent. Answering 500 now
+					// would append text to it and make it look complete.
+					if err == http.ErrAbortHandler {
+						panic(err)
+					}
 					stack := debug.Stack()
 
 					logger.Error().
