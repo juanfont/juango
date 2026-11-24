@@ -58,8 +58,9 @@ export class ApiClient {
     return this.request<SessionResponse>("/auth/session")
   }
 
-  login(): void {
-    window.location.href = `${this.baseUrl}/auth/login`
+  // login goes to the SSO, and back to next afterwards: where the user was going.
+  login(next?: string | null): void {
+    window.location.href = `${this.baseUrl}/auth/login${next ? `?${new URLSearchParams({ next })}` : ""}`
   }
 
   async logout(): Promise<void> {

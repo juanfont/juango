@@ -332,6 +332,7 @@ func (h *OIDCHandlers) LoginHandler(w http.ResponseWriter, r *http.Request) {
 
 	session.Values["state"] = state
 	session.Values["nonce"] = nonce
+	rememberNext(r, session)
 
 	if err := session.Save(r, w); err != nil {
 		types.WriteHTTPError(w, err)
@@ -425,13 +426,16 @@ func (h *OIDCHandlers) CallbackHandler(w http.ResponseWriter, r *http.Request) {
 
 	session.Values["logged"] = true
 	session.Values["user_id"] = user.ID.String()
+	// Back where the user was going when login was asked of them.
+	next := takeNext(session)
 
 	if err := session.Save(r, w); err != nil {
 		types.WriteHTTPError(w, err)
 		return
 	}
 
-	http.Redirect(w, r, "/", http.StatusFound)
+	// next is takeNext's: safeNext parsed it, a path of the app's own or "/".
+	http.Redirect(w, r, next, http.StatusFound)
 }
 
 // LogoutHandler handles logout.

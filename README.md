@@ -19,6 +19,7 @@ This project has been created with [Claude](https://claude.ai) (Anthropic's AI a
 - **Admin API** - User management, stats, and audit log querying with filtering/pagination
 - **Audit logging** - Track all sensitive operations with actor/impersonator awareness
 - **Proxy-aware client addresses** - `X-Forwarded-For` is believed only from `trusted_proxies`
+- **Return after login** - `?next=` brings users back to the page they asked for, never to another site
 - **Health endpoint** - `GET /api/health` with database connectivity check
 - **Frontend serving** - Dev proxy to Vite, embedded SPA in production
 - **SQLite with WAL** - Simple, fast, single-file database
