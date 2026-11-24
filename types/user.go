@@ -21,9 +21,9 @@ type User struct {
 	ProfilePicURL      string         `db:"profile_pic_url" json:"profile_pic_url"`
 	IsAdmin            bool           `db:"is_admin" json:"is_admin"`
 
-	CreatedAt  time.Time    `db:"created_at" json:"created_at"`
-	ModifiedAt time.Time    `db:"modified_at" json:"modified_at"`
-	DeletedAt  sql.NullTime `db:"deleted_at" json:"deleted_at,omitempty"`
+	CreatedAt  time.Time `db:"created_at" json:"created_at"`
+	ModifiedAt time.Time `db:"modified_at" json:"modified_at"`
+	DeletedAt  NullTime  `db:"deleted_at" json:"deleted_at"`
 }
 
 // SessionResponse represents the response from the session check API.

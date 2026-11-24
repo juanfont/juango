@@ -1,7 +1,6 @@
 package types
 
 import (
-	"database/sql"
 	"time"
 
 	"github.com/google/uuid"
@@ -24,9 +23,9 @@ type Notification struct {
 	Type      NotificationType `db:"type" json:"type"`
 	Title     string           `db:"title" json:"title"`
 	Message   string           `db:"message" json:"message"`
-	Link      sql.NullString   `db:"link" json:"link,omitempty"`
+	Link      NullString       `db:"link" json:"link"`
 	Read      bool             `db:"read" json:"read"`
-	ReadAt    sql.NullTime     `db:"read_at" json:"read_at,omitempty"`
+	ReadAt    NullTime         `db:"read_at" json:"read_at"`
 	CreatedAt time.Time        `db:"created_at" json:"created_at"`
 }
 

@@ -79,14 +79,14 @@ export interface ImpersonationStatusResponse {
 export interface AuditLog {
   id: number
   timestamp: string
-  actor_user_id?: string
+  actor_user_id?: string | null
   actor_name: string
   action: string
   resource_type: string
   resource_id: string
   changes?: Record<string, unknown>
-  ip_address?: string
-  user_agent?: string
+  ip_address?: string | null
+  user_agent?: string | null
 }
 
 export interface AuditLogFilters {
