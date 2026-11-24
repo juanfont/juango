@@ -29,8 +29,8 @@ const (
 )
 
 // microsoftIssuerHosts are the Entra ID / Azure AD sign-in hosts across Microsoft's
-// clouds, plus the legacy v1.0 issuer host. Tokens from these issuers need special
-// handling (skipped signature verification, Graph API profile photos).
+// clouds, plus the legacy v1.0 issuer host. Their profile photos come from the Graph
+// API.
 var microsoftIssuerHosts = []string{
 	"login.microsoftonline.com",        // global
 	"login.microsoftonline.us",         // US government
@@ -40,9 +40,9 @@ var microsoftIssuerHosts = []string{
 }
 
 // isMicrosoftIssuer reports whether the issuer URL belongs to Microsoft Entra ID.
-// It compares the parsed host against a known allowlist, so an attacker-supplied
-// issuer cannot opt into Microsoft-specific handling by embedding a magic string
-// in its path or domain name.
+// It compares the parsed host against a known allowlist, so an issuer cannot opt
+// into Microsoft-specific handling by embedding a magic string in its path or
+// domain name.
 func isMicrosoftIssuer(issuer string) bool {
 	u, err := url.Parse(issuer)
 	if err != nil {
@@ -93,20 +93,7 @@ func NewOIDCProvider(ctx context.Context, cfg OIDCProviderConfig) (*OIDCProvider
 		Scopes: cfg.OIDCConfig.Scopes,
 	}
 
-	// Microsoft Entra ID requires skipping the signature check. Match on the parsed
-	// issuer host rather than a substring: an issuer such as
-	// https://example.com/microsoft/ should not disable signature verification.
-	skipSignatureCheck := isMicrosoftIssuer(cfg.OIDCConfig.Issuer)
-	if skipSignatureCheck {
-		log.Warn().
-			Str("issuer", cfg.OIDCConfig.Issuer).
-			Msg("Microsoft Entra ID issuer detected; ID token signature verification is disabled")
-	}
-
-	verifier := provider.Verifier(&oidc.Config{
-		ClientID:                   cfg.OIDCConfig.ClientID,
-		InsecureSkipSignatureCheck: skipSignatureCheck,
-	})
+	verifier := provider.Verifier(verifierConfig(cfg.OIDCConfig.ClientID, cfg.OIDCConfig.Issuer))
 
 	return &OIDCProvider{
 		serverURL:    cfg.ServerURL,
@@ -200,6 +187,14 @@ func (p *OIDCProvider) ProcessCallback(ctx context.Context, expectedNonce string
 	}
 
 	return &claims, nil
+}
+
+// verifierConfig checks ID tokens for this client. Signatures are always checked.
+// They used to be skipped for Microsoft issuers, but Entra ID signs its tokens and
+// they verify against the tenant's keys (use the tenant-specific v2.0 issuer). The
+// issuer parameter stays so the rule is tested per issuer.
+func verifierConfig(clientID, _ string) *oidc.Config {
+	return &oidc.Config{ClientID: clientID}
 }
 
 // GenerateRandomState generates a secure random state string for OIDC flows.

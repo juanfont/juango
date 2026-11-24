@@ -2,8 +2,8 @@ package auth
 
 import "testing"
 
-// isMicrosoftIssuer gates InsecureSkipSignatureCheck, so a false positive disables
-// ID token signature verification entirely. It must match on the parsed host only.
+// isMicrosoftIssuer decides whether the profile photo is fetched from Microsoft Graph
+// with the user's access token. It must match on the parsed host only.
 func TestIsMicrosoftIssuer(t *testing.T) {
 	tests := []struct {
 		name   string
@@ -23,8 +23,8 @@ func TestIsMicrosoftIssuer(t *testing.T) {
 		{"keycloak", "https://auth.example.com/realms/main", false},
 		{"empty", "", false},
 
-		// The substring check this replaced matched all of these, which would have
-		// silently disabled signature verification for an attacker-chosen issuer.
+		// A substring check would match all of these and send the user's access
+		// token to an attacker-chosen host.
 		{"microsoft in path", "https://evil.example.com/microsoft/v2.0", false},
 		{"microsoft in domain", "https://microsoft.evil.example.com/v2.0", false},
 		{"lookalike domain", "https://login.microsoftonline.com.evil.example.com/v2.0", false},
@@ -38,5 +38,18 @@ func TestIsMicrosoftIssuer(t *testing.T) {
 				t.Errorf("isMicrosoftIssuer(%q) = %v, want %v", tt.issuer, got, tt.want)
 			}
 		})
+	}
+}
+
+// ID token signatures are always checked, whatever the issuer is called.
+func TestVerifierConfigChecksSignatures(t *testing.T) {
+	for _, issuer := range []string{"https://login.example.org", "https://login.microsoftonline.com/tenant/v2.0"} {
+		c := verifierConfig("client", issuer)
+		if c.InsecureSkipSignatureCheck {
+			t.Errorf("%s: signature check skipped", issuer)
+		}
+		if c.ClientID != "client" {
+			t.Errorf("%s: client id = %q", issuer, c.ClientID)
+		}
 	}
 }
