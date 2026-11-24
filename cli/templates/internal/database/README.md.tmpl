@@ -49,50 +49,28 @@ Database schema: <SOURCE digest>      # what the live DB currently is
 Target schema:   <TARGET digest>      # what schema.sql now describes
 ```
 
-**2. Wire an update rule.** Change `db.go` to open the database *without*
-auto-applying the schema (pass `""`), build a `squibble.Schema` carrying the rule,
-and apply it with `database.MigrateWithSquibble`:
+**2. Add an update rule** to `schemaUpdates` in `db.go`. `New` already passes them
+to `database.New`, which hands them to squibble with the schema:
 
 ```go
-import (
-	"context"
-
-	"github.com/juanfont/juango/database"
-	"github.com/tailscale/squibble"
-)
-
-func New(path string) (*Database, error) {
-	// Open without auto-applying so we control the squibble.Schema.
-	db, err := database.New(path, "")
-	if err != nil {
-		return nil, err
-	}
-
-	schema := &squibble.Schema{
-		Current: dbSchema, // the embedded sql/schema.sql
-		Updates: []squibble.UpdateRule{
-			{
-				Source: "<SOURCE digest from the error>",
-				Target: "<TARGET digest from the error>",
-				Apply: func(ctx context.Context, conn squibble.DBConn) error {
-					_, err := conn.ExecContext(ctx,
-						`ALTER TABLE users ADD COLUMN phone TEXT NOT NULL DEFAULT ''`)
-					return err
-				},
-			},
-		},
-	}
-
-	if err := database.MigrateWithSquibble(db, schema); err != nil {
-		return nil, err
-	}
-	return &Database{Database: db}, nil
+var schemaUpdates = []squibble.UpdateRule{
+	{
+		Source: "<SOURCE digest from the error>",
+		Target: "<TARGET digest from the error>",
+		Apply: squibble.Exec(
+			`ALTER TABLE users ADD COLUMN phone TEXT NOT NULL DEFAULT ''`,
+		),
+	},
 }
 ```
 
+`Apply` is any `func(context.Context, squibble.DBConn) error`; `squibble.Exec` covers
+the common case of running statements.
+
 **3. Restart.** squibble runs the rule's `Apply`, verifies the result hashes to
 `Target`, and records it in `_schema_history`. Each subsequent schema change appends
-one more `UpdateRule` whose `Source` is the previous rule's `Target`.
+one more `UpdateRule` whose `Source` is the previous rule's `Target`. Rules stay in
+the list for good: a database that missed a release runs them in order.
 
 See the [squibble package docs](https://pkg.go.dev/github.com/tailscale/squibble) for
 the full API.

@@ -323,6 +323,10 @@ var schema string
 db, _ := database.New("app.db", schema)
 defer db.Close()
 
+// Once the database holds data you can't drop, pass the squibble update rules
+// that take an older schema to the current one, oldest first:
+//   database.New("app.db", schema, updates...)
+
 // Transactions
 db.WithTx(ctx, func(tx *sqlx.Tx) error {
     // ...
