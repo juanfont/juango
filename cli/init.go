@@ -304,9 +304,16 @@ func processTemplate(srcPath, dstPath string, data TemplateData) (bool, error) {
 		dstPath = strings.TrimSuffix(dstPath, ".tmpl")
 	}
 
+	// The embedded templates carry no file modes, and the justfile runs its scripts
+	// directly.
+	mode := os.FileMode(0644)
+	if strings.HasSuffix(dstPath, ".sh") {
+		mode = 0755
+	}
+
 	// O_EXCL creates the file or fails: it never truncates a file that is there, and
 	// never follows a symlink that is there to write somewhere else.
-	f, err := os.OpenFile(dstPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0644)
+	f, err := os.OpenFile(dstPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
 	if errors.Is(err, fs.ErrExist) {
 		return false, nil
 	}

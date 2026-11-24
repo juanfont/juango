@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -201,5 +202,48 @@ func TestGenerateProjectDoesNotWriteThroughSymlinks(t *testing.T) {
 	}
 	if _, err := os.Lstat(outside); !os.IsNotExist(err) {
 		t.Errorf("the symlink's target was created: %v", err)
+	}
+}
+
+// The generated justfile runs ./scripts/build_frontend.sh directly, so the script has
+// to come out executable. The embedded templates carry no file modes.
+func TestGeneratedScriptsAreExecutable(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no executable bit on Windows")
+	}
+
+	dir := t.TempDir()
+	if _, err := generateProject(dir, newTemplateData("myapp", "git.example.com/team/myapp", "", 8080)); err != nil {
+		t.Fatalf("generating project: %v", err)
+	}
+
+	scripts := 0
+	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			return nil
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(dir, path)
+		if strings.HasSuffix(path, ".sh") {
+			scripts++
+			if info.Mode().Perm()&0111 == 0 {
+				t.Errorf("%s is not executable: %v", rel, info.Mode().Perm())
+			}
+		} else if info.Mode().Perm()&0111 != 0 {
+			t.Errorf("%s is executable and is not a script: %v", rel, info.Mode().Perm())
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("walking generated project: %v", err)
+	}
+	if scripts == 0 {
+		t.Fatal("no scripts were generated; the test checked nothing")
 	}
 }
