@@ -213,6 +213,10 @@ func runInit(cmd *cobra.Command, args []string) error {
 // generateProject writes the project's files under projectDir. It never overwrites:
 // where something is already there the file is left alone, and those paths are
 // returned, relative to projectDir, slash-separated and sorted.
+//
+// Every write goes through an os.Root on projectDir, which refuses a path that leaves
+// it. A directory that is already there may be a symlink to somewhere else, and
+// following it would put files outside the project.
 func generateProject(projectDir string, data TemplateData) ([]string, error) {
 	// Walk through embedded templates
 	entries, err := templates.ReadDir("templates")
@@ -220,25 +224,23 @@ func generateProject(projectDir string, data TemplateData) ([]string, error) {
 		return nil, err
 	}
 
-	var keptPaths []string
-	if err := walkTemplates("templates", projectDir, data, entries, &keptPaths); err != nil {
+	root, err := os.OpenRoot(projectDir)
+	if err != nil {
 		return nil, err
 	}
+	defer root.Close()
 
-	kept := make([]string, 0, len(keptPaths))
-	for _, path := range keptPaths {
-		rel, err := filepath.Rel(projectDir, path)
-		if err != nil {
-			return nil, err
-		}
-		kept = append(kept, filepath.ToSlash(rel))
+	var kept []string
+	if err := walkTemplates(root, "templates", "", data, entries, &kept); err != nil {
+		return nil, err
 	}
 	slices.Sort(kept)
 
 	return kept, nil
 }
 
-func walkTemplates(srcDir, dstDir string, data TemplateData, entries []os.DirEntry, kept *[]string) error {
+// walkTemplates writes the templates in srcDir to dstDir, a path relative to root.
+func walkTemplates(root *os.Root, srcDir, dstDir string, data TemplateData, entries []os.DirEntry, kept *[]string) error {
 	for _, entry := range entries {
 		srcPath := filepath.Join(srcDir, entry.Name())
 
@@ -248,8 +250,8 @@ func walkTemplates(srcDir, dstDir string, data TemplateData, entries []os.DirEnt
 
 		if entry.IsDir() {
 			// Create directory
-			if err := os.MkdirAll(dstPath, 0755); err != nil {
-				return err
+			if err := root.MkdirAll(dstPath, 0755); err != nil {
+				return fmt.Errorf("creating %s: %w", dstPath, err)
 			}
 
 			// Recurse into directory
@@ -257,17 +259,17 @@ func walkTemplates(srcDir, dstDir string, data TemplateData, entries []os.DirEnt
 			if err != nil {
 				return err
 			}
-			if err := walkTemplates(srcPath, dstPath, data, subEntries, kept); err != nil {
+			if err := walkTemplates(root, srcPath, dstPath, data, subEntries, kept); err != nil {
 				return err
 			}
 		} else {
 			// Process file
-			written, err := processTemplate(srcPath, dstPath, data)
+			written, err := processTemplate(root, srcPath, dstPath, data)
 			if err != nil {
 				return fmt.Errorf("processing %s: %w", srcPath, err)
 			}
 			if !written {
-				*kept = append(*kept, dstPath)
+				*kept = append(*kept, filepath.ToSlash(dstPath))
 			}
 		}
 	}
@@ -285,9 +287,9 @@ func processFilename(name string, data TemplateData) string {
 	return name
 }
 
-// processTemplate writes one file and reports whether it did. It does not when
-// something is already at dstPath.
-func processTemplate(srcPath, dstPath string, data TemplateData) (bool, error) {
+// processTemplate writes one file to dstPath, relative to root, and reports whether
+// it did. It does not when something is already there.
+func processTemplate(root *os.Root, srcPath, dstPath string, data TemplateData) (bool, error) {
 	content, err := templates.ReadFile(srcPath)
 	if err != nil {
 		return false, err
@@ -313,7 +315,7 @@ func processTemplate(srcPath, dstPath string, data TemplateData) (bool, error) {
 
 	// O_EXCL creates the file or fails: it never truncates a file that is there, and
 	// never follows a symlink that is there to write somewhere else.
-	f, err := os.OpenFile(dstPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
+	f, err := root.OpenFile(dstPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
 	if errors.Is(err, fs.ErrExist) {
 		return false, nil
 	}

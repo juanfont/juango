@@ -247,3 +247,44 @@ func TestGeneratedScriptsAreExecutable(t *testing.T) {
 		t.Fatal("no scripts were generated; the test checked nothing")
 	}
 }
+
+// A directory that is already there may be a symlink to somewhere else. Generating
+// through it would write outside the project, so init stops instead.
+func TestGenerateProjectStaysInsideTheDirectory(t *testing.T) {
+	dir := t.TempDir()
+	outside := t.TempDir()
+	if err := os.Symlink(outside, filepath.Join(dir, "scripts")); err != nil {
+		t.Skipf("cannot create a symlink here: %v", err)
+	}
+
+	_, err := generateProject(dir, newTemplateData("myapp", "git.example.com/team/myapp", "", 8080))
+	if err == nil {
+		t.Error("generating through a symlink that leaves the directory succeeded")
+	}
+
+	entries, readErr := os.ReadDir(outside)
+	if readErr != nil {
+		t.Fatal(readErr)
+	}
+	for _, entry := range entries {
+		t.Errorf("%s was written outside the project directory", entry.Name())
+	}
+}
+
+// A symlink that stays inside the project is the project's own layout, and is followed.
+func TestGenerateProjectFollowsSymlinksInsideTheDirectory(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "tools"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("tools", filepath.Join(dir, "scripts")); err != nil {
+		t.Skipf("cannot create a symlink here: %v", err)
+	}
+
+	if _, err := generateProject(dir, newTemplateData("myapp", "git.example.com/team/myapp", "", 8080)); err != nil {
+		t.Fatalf("generating project: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "tools", "build_frontend.sh")); err != nil {
+		t.Errorf("the script was not written through the symlink inside the project: %v", err)
+	}
+}
