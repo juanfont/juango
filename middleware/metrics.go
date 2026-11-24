@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/gorilla/mux"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promauto"
 )
@@ -70,18 +71,31 @@ func Metrics() func(http.Handler) http.Handler {
 
 			duration := time.Since(start).Seconds()
 
+			path := routeLabel(r)
 			HTTPRequestsTotal.WithLabelValues(
 				r.Method,
-				r.URL.Path,
+				path,
 				strconv.Itoa(wrapped.statusCode),
 			).Inc()
 
 			HTTPRequestDuration.WithLabelValues(
 				r.Method,
-				r.URL.Path,
+				path,
 			).Observe(duration)
 		})
 	}
+}
+
+// routeLabel is the path label for r: the template of the mux route that matched, such
+// as /api/admin/users/{id}, or "other". The raw path is never used, so the number of
+// series stays bounded and nothing in a URL reaches Prometheus.
+func routeLabel(r *http.Request) string {
+	if route := mux.CurrentRoute(r); route != nil {
+		if tpl, err := route.GetPathTemplate(); err == nil {
+			return tpl
+		}
+	}
+	return "other"
 }
 
 // MetricsSimple returns a simpler metrics middleware that only counts requests.
