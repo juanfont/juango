@@ -164,7 +164,9 @@ func runInit(cmd *cobra.Command, args []string) error {
 	fmt.Printf("  cp config.example.yml config.yml\n")
 	fmt.Printf("  # Edit config.yml with your OIDC settings\n")
 	fmt.Printf("  juango dev\n\n")
-	fmt.Printf("Your app will be available at http://localhost:%d\n", initFlags.port)
+	fmt.Printf("Your app will be available at http://localhost:%d\n\n", initFlags.port)
+	fmt.Printf("Signing in makes nobody an admin. After your first sign-in:\n")
+	fmt.Printf("  go run ./cmd/%s make-admin -c config.yml <email>\n", projectName)
 
 	return nil
 }

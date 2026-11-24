@@ -98,9 +98,6 @@ func NewApp(ctx context.Context, config *types.Config, database *database.Databa
 		database,
 	)
 
-	// Wire up first-user bootstrap
-	app.oidcHandlers.WithUserCounter(database)
-
 	// Setup admin handlers
 	app.adminHandlers = admin.NewHandlers(
 		sessionStore,

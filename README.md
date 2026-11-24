@@ -12,7 +12,7 @@ This project has been created with [Claude](https://claude.ai) (Anthropic's AI a
 
 - **CLI scaffolding** - `juango init myapp` creates a complete project structure
 - **OIDC authentication** - Plug-and-play with any OIDC provider (Entra ID, Okta, Auth0, etc.)
-- **First-user bootstrap** - First OIDC login is automatically promoted to admin
+- **Explicit admins** - Signing in makes nobody an admin; `make-admin <email>` grants the first one
 - **Session management** - Secure cookie-based sessions with SQLite backend
 - **Admin mode** - Time-limited elevated privileges with audit logging
 - **User impersonation** - Debug issues as another user (admin only)
@@ -45,7 +45,8 @@ vim config.yml
 # Start development (runs Vite + Go concurrently)
 juango dev
 
-# Visit http://localhost:8080
+# Visit http://localhost:8080 and sign in, then make yourself an admin
+go run ./cmd/myapp make-admin -c config.yml you@example.com
 ```
 
 > **Using an AI coding agent?** See [`AGENTS.md`](AGENTS.md) for a concise guide to
@@ -140,7 +141,9 @@ myapp serve -c config.yml
 
 ### `myapp make-admin <email>`
 
-Promotes a user to admin by email address.
+Promotes a user to admin by email address. The user must have signed in once.
+Signing in makes nobody an admin, so this is how the first admin is made; `serve`
+logs a warning while there is none.
 
 ```bash
 myapp make-admin -c config.yml user@example.com
@@ -230,9 +233,6 @@ router.HandleFunc("/api/auth/login", handlers.LoginHandler)
 router.HandleFunc("/api/auth/logout", handlers.LogoutHandler).Methods("POST")
 router.HandleFunc(provider.CallbackPath(), handlers.CallbackHandler)
 
-// Enable first-user bootstrap (first OIDC login gets auto-promoted to admin)
-handlers.WithUserCounter(database)
-
 // Protect routes
 middleware := auth.NewSessionMiddleware(sessionStore, "session", userStore, auditLogger, 30*time.Minute)
 router.HandleFunc("/api/protected", middleware.RequireAuth(myHandler))
@@ -245,7 +245,6 @@ router.HandleFunc("/api/admin-only", middleware.RequireAuth(middleware.RequireAd
 - `auth.AuditLogger` - `CreateAuditLog`
 - `auth.AdminUserStore` - Extends UserStore with `GetAllUsers`, `GetUserByEmail`, `UpdateUser`, `CountUsers`, `CountAdminUsers`, `CountActiveUsers`, `CountNewUsers`
 - `auth.AdminAuditStore` - Extends AuditLogger with `GetAuditLogs`, `CountAuditLogs`, `GetDistinctActions`, `GetDistinctResourceTypes`
-- `auth.UserCounter` - `CountUsers` (used for first-user bootstrap)
 
 ### `juango/admin`
 

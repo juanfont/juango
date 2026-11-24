@@ -73,7 +73,6 @@ const (
 	ActionImpersonationExpired = "user.impersonation_expired"
 	ActionUserAdminGranted     = "user.admin_granted"
 	ActionUserAdminRevoked     = "user.admin_revoked"
-	ActionFirstUserBootstrap   = "user.first_user_bootstrap"
 
 	// Task actions
 	ActionTaskCreated   = "task.created"

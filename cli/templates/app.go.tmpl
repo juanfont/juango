@@ -108,6 +108,13 @@ func (a *App) Serve() error {
 		return err
 	}
 
+	// Signing in makes nobody an admin. While there is none, say how to get one.
+	if admins, err := a.db.CountAdminUsers(ctx); err != nil {
+		log.Error().Err(err).Msg("Checking for an admin")
+	} else if admins == 0 {
+		log.Warn().Msg("No admin yet. Sign in once, then run: {{.ProjectName}} make-admin <email>")
+	}
+
 	// Serve frontend
 	frontend.Setup(router, frontendFS, "frontend/dist")
 

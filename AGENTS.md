@@ -78,6 +78,9 @@ openssl rand -hex 16   # -> session.encryption_key
 juango dev
 # or build + serve for a production-style run:
 just build && ./acme-portal serve -c config.yml
+
+# 5. Sign in once, then make yourself an admin. Signing in makes nobody one.
+go run ./cmd/acme-portal make-admin -c config.yml <email>
 ```
 
 `juango dev` must be run from inside the project (it requires `go.mod` and
@@ -134,9 +137,9 @@ for manual testing.
 
 ## Key gotchas
 
-- **First OIDC login becomes admin.** First-user bootstrap is wired
-  (`oidcHandlers.WithUserCounter`): the first user to log in via OIDC is
-  auto-promoted to admin. Subsequent users are not.
+- **Signing in makes nobody an admin.** The first admin is made by hand, after
+  their first sign-in: `<name> make-admin -c config.yml <email>`. `serve` logs a
+  warning while there is none.
 - **Background tasks are opt-in.** `tasks.enabled` defaults to `false`. When
   disabled, the task API handler returns 503 and `worker` exits with an error.
   Enabling tasks requires Redis.
