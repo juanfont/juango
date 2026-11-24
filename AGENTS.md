@@ -42,13 +42,16 @@ go install github.com/juanfont/juango@latest
 ## Create a new project
 
 ```bash
-juango init <name> -m <module-path> [-p <port>] [-d "<description>"]
+juango init <name> -m <module-path> [-p <port>] [-d "<description>"] [--existing]
 ```
 
 - `<name>` (positional, required): lowercase alphanumeric with hyphens only.
 - `-m, --module` (**required**): Go module path, e.g. `github.com/myorg/myapp`.
 - `-p, --port` (default `8080`): default port baked into config and templates.
 - `-d, --description`: project description.
+- `--existing`: generate into `<name>/` even if it is already there (run from its
+  parent). Files already in it are never overwritten; `init` lists the ones it kept.
+  Without the flag an existing directory is refused.
 
 Concrete example:
 

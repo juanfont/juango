@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -496,6 +497,148 @@ func TestScaffoldingFullBuild(t *testing.T) {
 	if _, err := os.Stat(binaryPath); os.IsNotExist(err) {
 		t.Error("testapp binary not created after build")
 	}
+}
+
+// TestScaffoldingExistingDirectory tests init against a directory that is already
+// there: refused unless asked for, never overwriting what it holds, and never removed
+// when a later step fails, which is what init does to a directory it made itself.
+func TestScaffoldingExistingDirectory(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping integration test in short mode")
+	}
+	if runtime.GOOS == "windows" {
+		t.Skip("the failing npm is a shell script")
+	}
+	if _, err := exec.LookPath("npm"); err != nil {
+		t.Skip("npm not available, skipping test")
+	}
+
+	tmpDir, err := os.MkdirTemp("", "juango-scaffold-existing-*")
+	if err != nil {
+		t.Fatalf("Failed to create temp dir: %v", err)
+	}
+	defer os.RemoveAll(tmpDir)
+
+	// Build juango CLI
+	juangoBin := filepath.Join(tmpDir, "juango")
+	buildCmd := exec.Command("go", "build", "-o", juangoBin, ".")
+	buildCmd.Dir = projectRoot()
+	if output, err := buildCmd.CombinedOutput(); err != nil {
+		t.Fatalf("Failed to build juango: %v\n%s", err, output)
+	}
+
+	// A node that passes the version check and an npm that fails, ahead of the real
+	// ones on PATH: init gets as far as installing dependencies and stops there.
+	failingBin := filepath.Join(tmpDir, "failing-bin")
+	if err := os.MkdirAll(failingBin, 0755); err != nil {
+		t.Fatalf("Failed to create bin dir: %v", err)
+	}
+	for name, script := range map[string]string{
+		"node": "#!/bin/sh\necho v22.0.0\n",
+		"npm":  "#!/bin/sh\necho 'npm: simulated failure' >&2\nexit 1\n",
+	} {
+		if err := os.WriteFile(filepath.Join(failingBin, name), []byte(script), 0755); err != nil {
+			t.Fatalf("Failed to write fake %s: %v", name, err)
+		}
+	}
+	failingPath := "PATH=" + failingBin + string(os.PathListSeparator) + os.Getenv("PATH")
+
+	// existing makes a directory holding a .gitignore and a file init knows nothing
+	// about, as a freshly cloned repository would.
+	const mine = "# mine\n/secrets\n"
+	existing := func(t *testing.T, name string) string {
+		t.Helper()
+		dir := filepath.Join(tmpDir, name)
+		if err := os.MkdirAll(dir, 0755); err != nil {
+			t.Fatalf("Failed to create %s: %v", name, err)
+		}
+		for _, file := range []string{".gitignore", "Design.md"} {
+			if err := os.WriteFile(filepath.Join(dir, file), []byte(mine), 0644); err != nil {
+				t.Fatalf("Failed to write %s: %v", file, err)
+			}
+		}
+		return dir
+	}
+	untouched := func(t *testing.T, dir string) {
+		t.Helper()
+		for _, file := range []string{".gitignore", "Design.md"} {
+			got, err := os.ReadFile(filepath.Join(dir, file))
+			if err != nil {
+				t.Fatalf("%s is gone: %v", file, err)
+			}
+			if string(got) != mine {
+				t.Errorf("%s was changed: %q", file, got)
+			}
+		}
+	}
+	initIn := func(name string, env []string, extraArgs ...string) (string, error) {
+		args := append([]string{"init", name, "-m", "git.example.com/team/" + name}, extraArgs...)
+		cmd := exec.Command(juangoBin, args...)
+		cmd.Dir = tmpDir
+		cmd.Env = append(os.Environ(), env...)
+		output, err := cmd.CombinedOutput()
+		return string(output), err
+	}
+
+	t.Run("refused without the flag", func(t *testing.T) {
+		dir := existing(t, "refused")
+
+		output, err := initIn("refused", nil)
+		if err == nil {
+			t.Fatalf("Expected init to refuse an existing directory, but it succeeded:\n%s", output)
+		}
+		if !strings.Contains(output, "--existing") {
+			t.Errorf("Expected the error to name --existing, got:\n%s", output)
+		}
+		untouched(t, dir)
+		if _, err := os.Stat(filepath.Join(dir, "app.go")); !os.IsNotExist(err) {
+			t.Errorf("Expected nothing to be generated in a refused directory, app.go: %v", err)
+		}
+	})
+
+	t.Run("survives a failed install", func(t *testing.T) {
+		dir := existing(t, "survives")
+
+		output, err := initIn("survives", []string{failingPath}, "--existing")
+		if err == nil {
+			t.Fatalf("Expected init to fail with a failing npm, but it succeeded:\n%s", output)
+		}
+		if !strings.Contains(output, "npm install failed") {
+			t.Fatalf("Expected init to fail at npm install, got:\n%s", output)
+		}
+		untouched(t, dir)
+		if _, err := os.Stat(filepath.Join(dir, "app.go")); err != nil {
+			t.Errorf("Expected the files generated before the failure to be left in place, app.go: %v", err)
+		}
+	})
+
+	t.Run("a directory init made is still removed when the install fails", func(t *testing.T) {
+		output, err := initIn("made-by-init", []string{failingPath})
+		if err == nil {
+			t.Fatalf("Expected init to fail with a failing npm, but it succeeded:\n%s", output)
+		}
+		if _, err := os.Stat(filepath.Join(tmpDir, "made-by-init")); !os.IsNotExist(err) {
+			t.Errorf("Expected init to remove the directory it made, stat: %v", err)
+		}
+	})
+
+	t.Run("generates around what is there", func(t *testing.T) {
+		dir := existing(t, "around")
+
+		output, err := initIn("around", nil, "--existing")
+		if err != nil {
+			t.Fatalf("juango init --existing failed: %v\n%s", err, output)
+		}
+		untouched(t, dir)
+		if !strings.Contains(output, "Kept 1 file(s)") || !strings.Contains(output, "  .gitignore\n") {
+			t.Errorf("Expected init to report the .gitignore it kept, and only that, got:\n%s", output)
+		}
+		for _, generated := range []string{"app.go", "go.mod", "justfile", "frontend/package.json", "frontend/node_modules"} {
+			if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(generated))); err != nil {
+				t.Errorf("Expected %s in the scaffolded directory: %v", generated, err)
+			}
+		}
+	})
 }
 
 // TestScaffoldingHyphenatedName tests that a hyphenated project name builds. The name

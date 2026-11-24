@@ -37,7 +37,7 @@ go install github.com/juanfont/juango@latest
 
 ```bash
 # Create a new project
-juango init myapp
+juango init myapp -m github.com/you/myapp
 cd myapp
 
 # Configure OIDC (edit config.yml with your provider details)
@@ -107,11 +107,19 @@ myapp/
 
 ### `juango init <project-name>`
 
-Creates a new project with all the scaffolding.
+Creates a new project with all the scaffolding. The module path is required.
 
 ```bash
-juango init myapp                           # Uses github.com/user/myapp
-juango init myapp -m github.com/org/myapp   # Custom module path
+juango init myapp -m github.com/org/myapp
+```
+
+To scaffold into a directory that is already there, such as a repository you have
+just cloned, run it from the parent directory with `--existing`. No file already in
+the directory is overwritten; the ones kept are listed so you can merge them by hand.
+Without the flag an existing directory is refused.
+
+```bash
+juango init myapp -m github.com/org/myapp --existing
 ```
 
 ### `juango dev`

@@ -2,11 +2,14 @@ package cli
 
 import (
 	"embed"
+	"errors"
 	"fmt"
 	"go/token"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"text/template"
@@ -21,6 +24,7 @@ var initFlags struct {
 	module      string
 	description string
 	port        int
+	existing    bool
 }
 
 var initCmd = &cobra.Command{
@@ -35,7 +39,12 @@ var initCmd = &cobra.Command{
 
 Example:
   juango init myapp -m github.com/myorg/myapp
-  juango init myapp -m gitlab.com/myuser/myapp`,
+  juango init myapp -m gitlab.com/myuser/myapp
+
+To scaffold into a directory that is already there, a repository you have
+just cloned for one, run init from its parent with --existing. No file that
+is already there is overwritten; the ones kept are listed.
+  juango init myapp -m github.com/myorg/myapp --existing`,
 	Args: cobra.ExactArgs(1),
 	RunE: runInit,
 }
@@ -45,6 +54,7 @@ func init() {
 	initCmd.MarkFlagRequired("module")
 	initCmd.Flags().StringVarP(&initFlags.description, "description", "d", "", "Project description")
 	initCmd.Flags().IntVarP(&initFlags.port, "port", "p", 8080, "Default port")
+	initCmd.Flags().BoolVar(&initFlags.existing, "existing", false, "Generate into <project-name>/ even if it exists, keeping every file already there")
 }
 
 // TemplateData holds all the data passed to templates
@@ -115,11 +125,30 @@ func runInit(cmd *cobra.Command, args []string) error {
 	data := newTemplateData(projectName, modulePath, initFlags.description, initFlags.port)
 
 	// Check if directory exists
-	if _, err := os.Stat(projectName); !os.IsNotExist(err) {
-		return fmt.Errorf("directory %s already exists", projectName)
+	info, err := os.Stat(projectName)
+	exists := err == nil
+	switch {
+	case err != nil && !os.IsNotExist(err):
+		return fmt.Errorf("checking %s: %w", projectName, err)
+	case exists && !info.IsDir():
+		return fmt.Errorf("%s already exists and is not a directory", projectName)
+	case exists && !initFlags.existing:
+		return fmt.Errorf("directory %s already exists; pass --existing to generate into it, keeping the files already there", projectName)
 	}
 
-	fmt.Printf("Creating new juango project: %s\n", projectName)
+	// A failed init removes what it made. A directory that was already there is not
+	// init's to remove, whatever went wrong inside it.
+	cleanup := func() {
+		if !exists {
+			os.RemoveAll(projectName)
+		}
+	}
+
+	if exists {
+		fmt.Printf("Generating juango project into existing directory: %s\n", projectName)
+	} else {
+		fmt.Printf("Creating new juango project: %s\n", projectName)
+	}
 	fmt.Printf("  Module path: %s\n", modulePath)
 	fmt.Printf("  Port: %d\n\n", initFlags.port)
 
@@ -129,10 +158,17 @@ func runInit(cmd *cobra.Command, args []string) error {
 	}
 
 	// Generate files from templates
-	if err := generateProject(projectName, data); err != nil {
-		// Cleanup on error
-		os.RemoveAll(projectName)
+	kept, err := generateProject(projectName, data)
+	if err != nil {
+		cleanup()
 		return fmt.Errorf("generating project: %w", err)
+	}
+	if len(kept) > 0 {
+		fmt.Printf("Kept %d file(s) that were already there, not overwritten:\n", len(kept))
+		for _, name := range kept {
+			fmt.Printf("  %s\n", name)
+		}
+		fmt.Println()
 	}
 
 	// Run npm install
@@ -142,7 +178,10 @@ func runInit(cmd *cobra.Command, args []string) error {
 	npmCmd.Stdout = os.Stdout
 	npmCmd.Stderr = os.Stderr
 	if err := npmCmd.Run(); err != nil {
-		os.RemoveAll(projectName)
+		cleanup()
+		if exists {
+			return fmt.Errorf("npm install failed: %w (the files generated in %s were left in place)", err, projectName)
+		}
 		return fmt.Errorf("npm install failed: %w", err)
 	}
 
@@ -171,17 +210,35 @@ func runInit(cmd *cobra.Command, args []string) error {
 	return nil
 }
 
-func generateProject(projectDir string, data TemplateData) error {
+// generateProject writes the project's files under projectDir. It never overwrites:
+// where something is already there the file is left alone, and those paths are
+// returned, relative to projectDir, slash-separated and sorted.
+func generateProject(projectDir string, data TemplateData) ([]string, error) {
 	// Walk through embedded templates
 	entries, err := templates.ReadDir("templates")
 	if err != nil {
-		return err
+		return nil, err
 	}
 
-	return walkTemplates("templates", projectDir, data, entries)
+	var keptPaths []string
+	if err := walkTemplates("templates", projectDir, data, entries, &keptPaths); err != nil {
+		return nil, err
+	}
+
+	kept := make([]string, 0, len(keptPaths))
+	for _, path := range keptPaths {
+		rel, err := filepath.Rel(projectDir, path)
+		if err != nil {
+			return nil, err
+		}
+		kept = append(kept, filepath.ToSlash(rel))
+	}
+	slices.Sort(kept)
+
+	return kept, nil
 }
 
-func walkTemplates(srcDir, dstDir string, data TemplateData, entries []os.DirEntry) error {
+func walkTemplates(srcDir, dstDir string, data TemplateData, entries []os.DirEntry, kept *[]string) error {
 	for _, entry := range entries {
 		srcPath := filepath.Join(srcDir, entry.Name())
 
@@ -200,13 +257,17 @@ func walkTemplates(srcDir, dstDir string, data TemplateData, entries []os.DirEnt
 			if err != nil {
 				return err
 			}
-			if err := walkTemplates(srcPath, dstPath, data, subEntries); err != nil {
+			if err := walkTemplates(srcPath, dstPath, data, subEntries, kept); err != nil {
 				return err
 			}
 		} else {
 			// Process file
-			if err := processTemplate(srcPath, dstPath, data); err != nil {
+			written, err := processTemplate(srcPath, dstPath, data)
+			if err != nil {
 				return fmt.Errorf("processing %s: %w", srcPath, err)
+			}
+			if !written {
+				*kept = append(*kept, dstPath)
 			}
 		}
 	}
@@ -224,34 +285,44 @@ func processFilename(name string, data TemplateData) string {
 	return name
 }
 
-func processTemplate(srcPath, dstPath string, data TemplateData) error {
+// processTemplate writes one file and reports whether it did. It does not when
+// something is already at dstPath.
+func processTemplate(srcPath, dstPath string, data TemplateData) (bool, error) {
 	content, err := templates.ReadFile(srcPath)
 	if err != nil {
-		return err
+		return false, err
 	}
 
-	// If not a .tmpl file, just copy as-is
-	if !strings.HasSuffix(srcPath, ".tmpl") {
-		return os.WriteFile(dstPath, content, 0644)
+	// A .tmpl file is executed; anything else is copied as-is. Parse before creating
+	// the file, so a template that does not parse leaves nothing behind.
+	var tmpl *template.Template
+	if strings.HasSuffix(srcPath, ".tmpl") {
+		tmpl, err = template.New(filepath.Base(srcPath)).Parse(string(content))
+		if err != nil {
+			return false, fmt.Errorf("parsing template: %w", err)
+		}
+		dstPath = strings.TrimSuffix(dstPath, ".tmpl")
 	}
 
-	// Parse and execute template
-	tmpl, err := template.New(filepath.Base(srcPath)).Parse(string(content))
+	// O_EXCL creates the file or fails: it never truncates a file that is there, and
+	// never follows a symlink that is there to write somewhere else.
+	f, err := os.OpenFile(dstPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0644)
+	if errors.Is(err, fs.ErrExist) {
+		return false, nil
+	}
 	if err != nil {
-		return fmt.Errorf("parsing template: %w", err)
+		return false, err
 	}
 
-	// Remove .tmpl from destination
-	dstPath = strings.TrimSuffix(dstPath, ".tmpl")
-
-	// Create destination file
-	f, err := os.Create(dstPath)
-	if err != nil {
-		return err
+	if tmpl != nil {
+		err = tmpl.Execute(f, data)
+	} else {
+		_, err = f.Write(content)
 	}
-	defer f.Close()
-
-	return tmpl.Execute(f, data)
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	return err == nil, err
 }
 
 func isValidProjectName(name string) bool {

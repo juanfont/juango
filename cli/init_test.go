@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -53,7 +54,7 @@ func TestGeneratedGoFilesParse(t *testing.T) {
 			dir := t.TempDir()
 			data := newTemplateData(projectName, "git.example.com/team/"+projectName, "", 8080)
 
-			if err := generateProject(dir, data); err != nil {
+			if _, err := generateProject(dir, data); err != nil {
 				t.Fatalf("generating project: %v", err)
 			}
 
@@ -88,7 +89,7 @@ func TestRootPackageNameMatchesItsImport(t *testing.T) {
 
 	dir := t.TempDir()
 	data := newTemplateData(projectName, "git.example.com/team/"+projectName, "", 8080)
-	if err := generateProject(dir, data); err != nil {
+	if _, err := generateProject(dir, data); err != nil {
 		t.Fatalf("generating project: %v", err)
 	}
 
@@ -122,5 +123,83 @@ func TestRootPackageNameMatchesItsImport(t *testing.T) {
 	}
 	if rootImport.Name == nil || rootImport.Name.Name != app.Name.Name {
 		t.Errorf("serve.go imports the root package as %v, want the explicit name %q", rootImport.Name, app.Name.Name)
+	}
+}
+
+// Generating into a directory that already holds files never overwrites one: what is
+// there is kept and reported, and only what is missing is written.
+func TestGenerateProjectKeepsExistingFiles(t *testing.T) {
+	dir := t.TempDir()
+	mine := map[string]string{
+		".gitignore":            "mine\n",
+		"go.mod":                "module mine\n",
+		"Design.md":             "# why\n",
+		"internal/api/app.go":   "package api // mine\n",
+		"frontend/package.json": "{}\n",
+	}
+	for name, content := range mine {
+		path := filepath.Join(dir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	kept, err := generateProject(dir, newTemplateData("myapp", "git.example.com/team/myapp", "", 8080))
+	if err != nil {
+		t.Fatalf("generating project: %v", err)
+	}
+
+	// Design.md is nothing init generates, so it is neither touched nor reported.
+	want := []string{".gitignore", "frontend/package.json", "go.mod", "internal/api/app.go"}
+	if !slices.Equal(kept, want) {
+		t.Errorf("kept = %v, want %v", kept, want)
+	}
+	for name, content := range mine {
+		got, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(name)))
+		if err != nil {
+			t.Fatalf("reading %s back: %v", name, err)
+		}
+		if string(got) != content {
+			t.Errorf("%s was overwritten: %q", name, got)
+		}
+	}
+	for _, generated := range []string{"app.go", "justfile", "cmd/myapp/myapp.go", "internal/database/db.go"} {
+		if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(generated))); err != nil {
+			t.Errorf("%s was not generated: %v", generated, err)
+		}
+	}
+}
+
+func TestGenerateProjectIntoEmptyDirectoryKeepsNothing(t *testing.T) {
+	kept, err := generateProject(t.TempDir(), newTemplateData("myapp", "git.example.com/team/myapp", "", 8080))
+	if err != nil {
+		t.Fatalf("generating project: %v", err)
+	}
+	if len(kept) != 0 {
+		t.Errorf("kept = %v in an empty directory, want nothing", kept)
+	}
+}
+
+// A symlink where a generated file would go is something already there. Writing
+// through it would create or change a file outside the project.
+func TestGenerateProjectDoesNotWriteThroughSymlinks(t *testing.T) {
+	dir := t.TempDir()
+	outside := filepath.Join(t.TempDir(), "outside")
+	if err := os.Symlink(outside, filepath.Join(dir, "justfile")); err != nil {
+		t.Skipf("cannot create a symlink here: %v", err)
+	}
+
+	kept, err := generateProject(dir, newTemplateData("myapp", "git.example.com/team/myapp", "", 8080))
+	if err != nil {
+		t.Fatalf("generating project: %v", err)
+	}
+	if !slices.Contains(kept, "justfile") {
+		t.Errorf("kept = %v, want it to include the symlinked justfile", kept)
+	}
+	if _, err := os.Lstat(outside); !os.IsNotExist(err) {
+		t.Errorf("the symlink's target was created: %v", err)
 	}
 }
