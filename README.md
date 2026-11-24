@@ -291,6 +291,7 @@ import "github.com/juanfont/juango/middleware"
 router.Use(middleware.Logging(logger))    // Request logging with zerolog
 router.Use(middleware.Metrics())          // Prometheus metrics
 router.Use(middleware.Recovery())         // Panic recovery
+router.Use(middleware.NoFrames())         // Keep pages out of other sites' frames
 router.Use(middleware.CORS(nil))          // CORS (nil = permissive defaults)
 ```
 

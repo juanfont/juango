@@ -96,6 +96,7 @@ func (a *App) Serve() error {
 	router.Use(middleware.Metrics())
 	router.Use(middleware.Logging(log.Logger))
 	router.Use(middleware.Recovery())
+	router.Use(middleware.NoFrames())
 
 	// Metrics endpoint
 	router.HandleFunc("/metrics", func(w http.ResponseWriter, r *http.Request) {
