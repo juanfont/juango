@@ -6,6 +6,13 @@ advertise_url: "http://localhost:{{.Port}}"
 # Admin mode timeout (how long admin mode stays active)
 admin_mode_timeout: 30m
 
+# Proxies allowed to say who the client is, in X-Forwarded-For. The header is
+# ignored from anyone else, so a client cannot choose the address written to
+# the audit log. The default is loopback: a reverse proxy on this host.
+trusted_proxies:
+  - 127.0.0.0/8
+  - ::1/128
+
 # Database configuration
 database:
   path: "{{.ProjectName}}.db"

@@ -17,6 +17,7 @@ import (
 	"github.com/coreos/go-oidc/v3/oidc"
 	"github.com/google/uuid"
 	"github.com/gorilla/sessions"
+	"github.com/juanfont/juango/clientip"
 	"github.com/juanfont/juango/types"
 	"github.com/rs/zerolog/log"
 	"golang.org/x/oauth2"
@@ -408,7 +409,7 @@ func (h *OIDCHandlers) CallbackHandler(w http.ResponseWriter, r *http.Request) {
 		).WithChanges(map[string]interface{}{
 			"email":        user.Email,
 			"display_name": user.DisplayName,
-		}).WithIPAddress(GetClientIP(r)).WithUserAgent(r.UserAgent())
+		}).WithIPAddress(clientip.FromRequest(r)).WithUserAgent(r.UserAgent())
 
 		if err := h.auditLogger.CreateAuditLog(ctx, auditLog); err != nil {
 			log.Error().Err(err).Msg("Failed to create audit log for login")
@@ -456,7 +457,7 @@ func (h *OIDCHandlers) LogoutHandler(w http.ResponseWriter, r *http.Request) {
 			types.ActionUserLoggedOut,
 			types.ResourceTypeUser,
 			userID.String(),
-		).WithIPAddress(GetClientIP(r)).WithUserAgent(r.UserAgent())
+		).WithIPAddress(clientip.FromRequest(r)).WithUserAgent(r.UserAgent())
 
 		if err := h.auditLogger.CreateAuditLog(ctx, auditLog); err != nil {
 			log.Error().Err(err).Msg("Failed to create audit log for logout")

@@ -140,6 +140,9 @@ for manual testing.
 - **Signing in makes nobody an admin.** The first admin is made by hand, after
   their first sign-in: `<name> make-admin -c config.yml <email>`. `serve` logs a
   warning while there is none.
+- **Client addresses come from `clientip`.** `X-Forwarded-For` is believed only
+  from `trusted_proxies` (default loopback). Read the address with
+  `clientip.FromRequest(r)`, never from the header.
 - **Background tasks are opt-in.** `tasks.enabled` defaults to `false`. When
   disabled, the task API handler returns 503 and `worker` exits with an error.
   Enabling tasks requires Redis.

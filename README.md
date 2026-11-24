@@ -18,6 +18,7 @@ This project has been created with [Claude](https://claude.ai) (Anthropic's AI a
 - **User impersonation** - Debug issues as another user (admin only)
 - **Admin API** - User management, stats, and audit log querying with filtering/pagination
 - **Audit logging** - Track all sensitive operations with actor/impersonator awareness
+- **Proxy-aware client addresses** - `X-Forwarded-For` is believed only from `trusted_proxies`
 - **Health endpoint** - `GET /api/health` with database connectivity check
 - **Frontend serving** - Dev proxy to Vite, embedded SPA in production
 - **SQLite with WAL** - Simple, fast, single-file database
@@ -292,6 +293,21 @@ router.Use(middleware.Recovery())         // Panic recovery
 router.Use(middleware.CORS(nil))          // CORS (nil = permissive defaults)
 ```
 
+### `juango/clientip`
+
+The address of the client behind a reverse proxy. `X-Forwarded-For` is read only
+when the peer is a trusted proxy, and from the right, the end a proxy appends to.
+`X-Real-IP` is never read. Audit records use it.
+
+```go
+import "github.com/juanfont/juango/clientip"
+
+resolver, err := clientip.NewClientIP(config.TrustedProxies) // empty means loopback
+router.Use(resolver.Middleware)                              // resolve once per request
+
+ip := clientip.FromRequest(r) // in a handler; the peer address if the middleware didn't run
+```
+
 ### `juango/database`
 
 SQLite helpers with WAL mode and migrations.
@@ -393,6 +409,11 @@ Example `config.yml`:
 listen_addr: ":8080"
 advertise_url: "http://localhost:8080"
 admin_mode_timeout: 30m
+
+# Proxies allowed to say who the client is, in X-Forwarded-For.
+trusted_proxies:
+  - 127.0.0.0/8
+  - ::1/128
 
 database:
   path: "myapp.db"

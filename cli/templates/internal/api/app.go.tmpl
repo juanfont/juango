@@ -8,6 +8,7 @@ import (
 	"github.com/gorilla/sessions"
 	"github.com/juanfont/juango/admin"
 	"github.com/juanfont/juango/auth"
+	"github.com/juanfont/juango/clientip"
 	"github.com/juanfont/juango/tasks"
 	juangotypes "github.com/juanfont/juango/types"
 	"github.com/michaeljs1990/sqlitestore"
@@ -35,6 +36,14 @@ type App struct {
 }
 
 func NewApp(ctx context.Context, config *types.Config, database *database.Database, taskClient *tasks.Client, router *mux.Router) (*App, error) {
+	// Resolve the client address once per request, believing X-Forwarded-For only
+	// from trusted_proxies. Audit records read it through clientip.FromRequest.
+	clientIP, err := clientip.NewClientIP(config.TrustedProxies)
+	if err != nil {
+		return nil, err
+	}
+	router.Use(clientIP.Middleware)
+
 	// Setup OIDC provider
 	oidcProvider, err := auth.NewOIDCProvider(ctx, auth.OIDCProviderConfig{
 		ServerURL: config.AdvertiseURL,

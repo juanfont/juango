@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/gorilla/sessions"
 	"github.com/juanfont/juango/auth"
+	"github.com/juanfont/juango/clientip"
 	"github.com/juanfont/juango/types"
 	"github.com/rs/zerolog/log"
 )
@@ -93,7 +94,7 @@ func (h *Handlers) AdminModeEnableHandler(w http.ResponseWriter, r *http.Request
 		Enabled:   true,
 		Since:     time.Now(),
 		Reason:    strings.TrimSpace(req.Reason),
-		IPAddress: auth.GetClientIP(r),
+		IPAddress: clientip.FromRequest(r),
 	}
 
 	session.Values["admin_mode"] = adminState
@@ -166,7 +167,7 @@ func (h *Handlers) AdminModeDisableHandler(w http.ResponseWriter, r *http.Reques
 		Str("admin_email", user.Email).
 		Str("previous_reason", previousState.Reason).
 		Dur("duration", previousState.Duration()).
-		Str("ip", auth.GetClientIP(r)).
+		Str("ip", clientip.FromRequest(r)).
 		Msg("Admin mode disabled")
 
 	if h.auditLogger != nil {
@@ -178,8 +179,8 @@ func (h *Handlers) AdminModeDisableHandler(w http.ResponseWriter, r *http.Reques
 		).WithChanges(map[string]interface{}{
 			"previous_reason": previousState.Reason,
 			"duration":        previousState.Duration().String(),
-			"ip_address":      auth.GetClientIP(r),
-		}).WithIPAddress(auth.GetClientIP(r)).WithUserAgent(r.UserAgent())
+			"ip_address":      clientip.FromRequest(r),
+		}).WithIPAddress(clientip.FromRequest(r)).WithUserAgent(r.UserAgent())
 
 		if err := h.auditLogger.CreateAuditLog(ctx, auditLog); err != nil {
 			log.Error().Err(err).Msg("Failed to create audit log for admin mode disable")
@@ -253,7 +254,7 @@ func (h *Handlers) ImpersonationStartHandler(w http.ResponseWriter, r *http.Requ
 		TargetUserEmail: targetUser.Email,
 		TargetUserName:  targetUser.DisplayName,
 		OriginalAdminID: originalAdminID,
-		IPAddress:       auth.GetClientIP(r),
+		IPAddress:       clientip.FromRequest(r),
 	}
 
 	session.Values["impersonation_state"] = impersonationState
@@ -360,7 +361,7 @@ func (h *Handlers) ImpersonationStopHandler(w http.ResponseWriter, r *http.Reque
 		Str("target_user_id", impersonationState.TargetUserID.String()).
 		Str("target_user_email", impersonationState.TargetUserEmail).
 		Dur("duration", duration).
-		Str("ip", auth.GetClientIP(r)).
+		Str("ip", clientip.FromRequest(r)).
 		Msg("Impersonation stopped")
 
 	if h.auditLogger != nil {
@@ -375,8 +376,8 @@ func (h *Handlers) ImpersonationStopHandler(w http.ResponseWriter, r *http.Reque
 			"target_user_email": impersonationState.TargetUserEmail,
 			"reason":            impersonationState.Reason,
 			"duration":          duration.String(),
-			"ip_address":        auth.GetClientIP(r),
-		}).WithIPAddress(auth.GetClientIP(r)).WithUserAgent(r.UserAgent())
+			"ip_address":        clientip.FromRequest(r),
+		}).WithIPAddress(clientip.FromRequest(r)).WithUserAgent(r.UserAgent())
 
 		if err := h.auditLogger.CreateAuditLog(ctx, auditLog); err != nil {
 			log.Error().Err(err).Msg("Failed to create audit log for impersonation stop")
@@ -456,8 +457,8 @@ func (h *Handlers) stopExpiredImpersonation(w http.ResponseWriter, r *http.Reque
 			"target_user_email": state.TargetUserEmail,
 			"reason":            state.Reason,
 			"duration":          state.Duration().String(),
-			"ip_address":        auth.GetClientIP(r),
-		}).WithIPAddress(auth.GetClientIP(r)).WithUserAgent(r.UserAgent())
+			"ip_address":        clientip.FromRequest(r),
+		}).WithIPAddress(clientip.FromRequest(r)).WithUserAgent(r.UserAgent())
 
 		if err := h.auditLogger.CreateAuditLog(ctx, auditLog); err != nil {
 			log.Error().Err(err).Msg("Failed to create audit log for impersonation expiration")
