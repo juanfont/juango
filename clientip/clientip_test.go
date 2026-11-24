@@ -54,3 +54,35 @@ func TestAllowedRefusesOverlapWithProxy(t *testing.T) {
 		t.Error("empty list allowed a request")
 	}
 }
+
+// A proxy may add its hop as a header line of its own instead of appending to the
+// client's. The lines are one list, in order: reading only the first would take the
+// client's word for who it is.
+func TestClientIPReadsEveryHeaderLine(t *testing.T) {
+	c, err := NewClientIP(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name  string
+		lines []string
+		want  string
+	}{
+		{"client's line, then the proxy's", []string{"6.6.6.6", "203.0.113.7"}, "203.0.113.7"},
+		{"client sent several entries", []string{"6.6.6.6, 7.7.7.7", "203.0.113.7"}, "203.0.113.7"},
+		{"two trusted hops on separate lines", []string{"6.6.6.6", "203.0.113.7", "127.0.0.1"}, "203.0.113.7"},
+		{"a malformed last line trusts nothing before it", []string{"203.0.113.7", "not-an-ip"}, "127.0.0.1"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := httptest.NewRequest("GET", "/", nil)
+			r.RemoteAddr = "127.0.0.1:5000"
+			for _, line := range tt.lines {
+				r.Header.Add("X-Forwarded-For", line)
+			}
+			if got := c.Of(r); got != tt.want {
+				t.Errorf("Of() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}

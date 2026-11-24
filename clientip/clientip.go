@@ -94,7 +94,10 @@ func (c *ClientIP) ip(r *http.Request) net.IP {
 		return peer
 	}
 
-	if forwarded := r.Header.Get("X-Forwarded-For"); forwarded != "" {
+	// Every X-Forwarded-For line counts, as one list in the order received. A proxy
+	// may add its hop as a line of its own, and then the first line, the only one
+	// Header.Get returns, is the client's.
+	if forwarded := strings.Join(r.Header.Values("X-Forwarded-For"), ","); forwarded != "" {
 		hops := strings.Split(forwarded, ",")
 		for i := len(hops) - 1; i >= 0; i-- {
 			ip := net.ParseIP(strings.TrimSpace(hops[i]))
