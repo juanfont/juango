@@ -104,6 +104,8 @@ func registerGobTypes() {
 	gob.Register(types.ImpersonationState{})
 	gob.Register(sql.NullString{})
 	gob.Register(sql.NullTime{})
+	gob.Register(types.NullString{})
+	gob.Register(types.NullTime{})
 }
 
 func openDatabase(path string, schema string, updates []squibble.UpdateRule) (*sqlx.DB, error) {

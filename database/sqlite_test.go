@@ -1,11 +1,15 @@
 package database
 
 import (
+	"bytes"
+	"encoding/gob"
 	"errors"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/juanfont/juango/database/sqliteconfig"
+	"github.com/juanfont/juango/types"
 	"github.com/tailscale/squibble"
 )
 
@@ -108,4 +112,19 @@ func TestNewWithConfigAppliesUpdateRules(t *testing.T) {
 	}
 	defer db.Close()
 	checkMigrated(t, db)
+}
+
+// Session values are gob-encoded behind an interface, so each concrete type stored in
+// one has to be registered. The nullable types are registered next to the
+// database/sql ones they replaced.
+func TestNullableTypesCanBeStoredInASession(t *testing.T) {
+	registerGobTypes()
+
+	values := map[interface{}]interface{}{
+		"link":    types.NewNullString("/items/7"),
+		"read_at": types.NewNullTime(time.Date(2026, 11, 24, 0, 0, 0, 0, time.UTC)),
+	}
+	if err := gob.NewEncoder(&bytes.Buffer{}).Encode(values); err != nil {
+		t.Fatalf("encoding session values: %v", err)
+	}
 }
