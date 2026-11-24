@@ -508,7 +508,7 @@ a generated project with `just test` (or `npm test` in `frontend/`).
 
 ### Test Coverage
 
-- **API Tests**: Session management, OIDC flow (verified authenticated), protected endpoints, logout, health endpoint, first-user bootstrap
+- **API Tests**: Session management, OIDC flow (verified authenticated), protected endpoints, logout, health endpoint, `make-admin`, `?next=` after login, security headers, client address in the audit log
 - **Browser Tests**: Real headless-Chrome login flow, asserting an authenticated session
 - **Scaffolding Tests**: Project structure, module path handling, frontend deps/imports, full build, frontend Vitest run, mock OIDC end-to-end
 - **Background Tasks**: Worker processes an enqueued task (against Redis)
