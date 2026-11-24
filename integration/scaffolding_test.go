@@ -498,6 +498,86 @@ func TestScaffoldingFullBuild(t *testing.T) {
 	}
 }
 
+// TestScaffoldingHyphenatedName tests that a hyphenated project name builds. The name
+// goes into paths and the binary as written, but the root Go package cannot carry the
+// hyphen: "package acme-portal" does not compile.
+func TestScaffoldingHyphenatedName(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping integration test in short mode")
+	}
+
+	// Skip if npm not available
+	if _, err := exec.LookPath("npm"); err != nil {
+		t.Skip("npm not available, skipping test")
+	}
+
+	const projectName = "acme-portal"
+
+	tmpDir, err := os.MkdirTemp("", "juango-scaffold-hyphen-*")
+	if err != nil {
+		t.Fatalf("Failed to create temp dir: %v", err)
+	}
+	defer os.RemoveAll(tmpDir)
+
+	// Build juango CLI
+	juangoBin := filepath.Join(tmpDir, "juango")
+	buildCmd := exec.Command("go", "build", "-o", juangoBin, ".")
+	buildCmd.Dir = projectRoot()
+	if output, err := buildCmd.CombinedOutput(); err != nil {
+		t.Fatalf("Failed to build juango: %v\n%s", err, output)
+	}
+
+	// Create scaffolded project
+	initCmd := exec.Command(juangoBin, "init", projectName, "-m", "git.example.com/team/"+projectName)
+	initCmd.Dir = tmpDir
+	if output, err := initCmd.CombinedOutput(); err != nil {
+		t.Fatalf("juango init failed: %v\n%s", err, output)
+	}
+
+	// Add replace directive for local juango
+	projectDir := filepath.Join(tmpDir, projectName)
+	goModPath := filepath.Join(projectDir, "go.mod")
+	goModContent, err := os.ReadFile(goModPath)
+	if err != nil {
+		t.Fatalf("Failed to read go.mod: %v", err)
+	}
+	replaceDirective := "\nreplace github.com/juanfont/juango => " + projectRoot() + "\n"
+	if err := os.WriteFile(goModPath, append(goModContent, []byte(replaceDirective)...), 0644); err != nil {
+		t.Fatalf("Failed to update go.mod: %v", err)
+	}
+
+	tidyCmd := exec.Command("go", "mod", "tidy")
+	tidyCmd.Dir = projectDir
+	if output, err := tidyCmd.CombinedOutput(); err != nil {
+		t.Fatalf("go mod tidy failed: %v\n%s", err, output)
+	}
+
+	// The backend embeds frontend/dist; a placeholder stands in for a frontend build.
+	distDir := filepath.Join(projectDir, "frontend", "dist")
+	if err := os.MkdirAll(distDir, 0755); err != nil {
+		t.Fatalf("Failed to create dist dir: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(distDir, "index.html"), []byte("<!DOCTYPE html><html></html>"), 0644); err != nil {
+		t.Fatalf("Failed to write index.html: %v", err)
+	}
+
+	goBuildCmd := exec.Command("go", "build", "-o", projectName, "./cmd/"+projectName)
+	goBuildCmd.Dir = projectDir
+	if output, err := goBuildCmd.CombinedOutput(); err != nil {
+		t.Fatalf("go build failed: %v\n%s", err, output)
+	}
+
+	// The binary runs under the name as written.
+	versionCmd := exec.Command(filepath.Join(projectDir, projectName), "--help")
+	output, err := versionCmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("running the built binary failed: %v\n%s", err, output)
+	}
+	if !strings.Contains(string(output), projectName) {
+		t.Errorf("Expected the binary's help to name %s, got:\n%s", projectName, output)
+	}
+}
+
 // TestScaffoldingWithMockOIDC tests that scaffolded project runs with mock OIDC
 func TestScaffoldingWithMockOIDC(t *testing.T) {
 	if testing.Short() {

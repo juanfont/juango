@@ -3,6 +3,7 @@ package cli
 import (
 	"embed"
 	"fmt"
+	"go/token"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -55,7 +56,29 @@ type TemplateData struct {
 	ProjectNameTitle string // Title case version
 	ProjectNameLower string // Lowercase version
 	ProjectNameUpper string // Uppercase version
+	PackageName      string // Go package name of the project's root package
 	JuangoVersion    string // CLI version for go.mod template
+}
+
+// newTemplateData builds the data every template is rendered with.
+func newTemplateData(projectName, modulePath, description string, port int) TemplateData {
+	data := TemplateData{
+		ProjectName:      projectName,
+		ModulePath:       modulePath,
+		Description:      description,
+		Port:             port,
+		ProjectNameTitle: toTitleCase(projectName),
+		ProjectNameLower: strings.ToLower(projectName),
+		ProjectNameUpper: strings.ToUpper(strings.ReplaceAll(projectName, "-", "_")),
+		PackageName:      goPackageName(projectName),
+		JuangoVersion:    Version,
+	}
+
+	if data.Description == "" {
+		data.Description = fmt.Sprintf("%s - A juango application", data.ProjectNameTitle)
+	}
+
+	return data
 }
 
 func runInit(cmd *cobra.Command, args []string) error {
@@ -89,20 +112,7 @@ func runInit(cmd *cobra.Command, args []string) error {
 	modulePath := initFlags.module
 
 	// Create template data
-	data := TemplateData{
-		ProjectName:      projectName,
-		ModulePath:       modulePath,
-		Description:      initFlags.description,
-		Port:             initFlags.port,
-		ProjectNameTitle: toTitleCase(projectName),
-		ProjectNameLower: strings.ToLower(projectName),
-		ProjectNameUpper: strings.ToUpper(strings.ReplaceAll(projectName, "-", "_")),
-		JuangoVersion:    Version,
-	}
-
-	if data.Description == "" {
-		data.Description = fmt.Sprintf("%s - A juango application", data.ProjectNameTitle)
-	}
+	data := newTemplateData(projectName, modulePath, initFlags.description, initFlags.port)
 
 	// Check if directory exists
 	if _, err := os.Stat(projectName); !os.IsNotExist(err) {
@@ -252,6 +262,21 @@ func isValidProjectName(name string) bool {
 		}
 	}
 	return name[0] != '-' && name[len(name)-1] != '-'
+}
+
+// goPackageName derives the Go package name of the generated project's root package
+// from the project name. A project name may hold hyphens and start with a digit, and
+// may spell a Go keyword or "main"; none of those can name an importable package, so
+// hyphens are dropped and the rest get an "app" prefix.
+func goPackageName(projectName string) string {
+	name := strings.ReplaceAll(strings.ToLower(projectName), "-", "")
+	if name == "" {
+		return "app"
+	}
+	if (name[0] >= '0' && name[0] <= '9') || token.IsKeyword(name) || name == "main" {
+		name = "app" + name
+	}
+	return name
 }
 
 func toTitleCase(s string) string {
