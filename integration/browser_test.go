@@ -147,7 +147,7 @@ func TestBrowserLoginRedirectCompletesFlow(t *testing.T) {
 	}
 
 	// After full flow, should be back at the app
-	if !strings.Contains(finalURL, "localhost:18080") {
+	if !strings.HasPrefix(finalURL, serverBaseURL) {
 		t.Errorf("Expected to end up at app after login flow, got: %s", finalURL)
 	}
 

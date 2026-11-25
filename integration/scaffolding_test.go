@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -788,7 +789,11 @@ func TestScaffoldingWithMockOIDC(t *testing.T) {
 	}
 
 	// Start mock OIDC server using juango mockoidc command
-	mockOIDCPort := "19080"
+	mockOIDCPortNumber, err := freePort()
+	if err != nil {
+		t.Fatal(err)
+	}
+	mockOIDCPort := strconv.Itoa(mockOIDCPortNumber)
 	mockOIDCUsers := `[{"subject":"test-user","email":"test@example.com","preferred_username":"testuser","email_verified":true}]`
 
 	mockOIDCCmd := exec.Command(juangoBin, "mockoidc")
@@ -842,7 +847,11 @@ func TestScaffoldingWithMockOIDC(t *testing.T) {
 	t.Logf("Mock OIDC ready, issuer: %s", mockOIDCIssuer)
 
 	// Create config file
-	appPort := "19081"
+	appPortNumber, err := freePort()
+	if err != nil {
+		t.Fatal(err)
+	}
+	appPort := strconv.Itoa(appPortNumber)
 	configPath := filepath.Join(projectDir, "config.yml")
 	config := `
 listen_addr: ":` + appPort + `"

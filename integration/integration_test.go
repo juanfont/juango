@@ -61,6 +61,19 @@ func redisReachable(addr string) bool {
 	return true
 }
 
+// freePort asks the kernel for a TCP port nothing is listening on. A fixed port fails
+// on a machine where something else already has it, and worse than that: the app
+// cannot bind, the readiness check is answered by the other process, and every test
+// then runs against it.
+func freePort() (int, error) {
+	l, err := net.Listen("tcp", ":0")
+	if err != nil {
+		return 0, fmt.Errorf("failed to find a free port: %w", err)
+	}
+	defer l.Close()
+	return l.Addr().(*net.TCPAddr).Port, nil
+}
+
 // projectRoot returns the root directory of the juango project
 func projectRoot() string {
 	_, filename, _, _ := runtime.Caller(0)
@@ -128,10 +141,16 @@ func setup() error {
 	}
 
 	// Create config file
+	port, err := freePort()
+	if err != nil {
+		return err
+	}
+	serverBaseURL = fmt.Sprintf("http://localhost:%d", port)
+
 	configPath := filepath.Join(projectDir, "config.yml")
 	config := fmt.Sprintf(`
-listen_addr: ":18080"
-advertise_url: "http://localhost:18080"
+listen_addr: ":%d"
+advertise_url: "%s"
 admin_mode_timeout: 30m
 
 database:
@@ -161,7 +180,7 @@ redis:
 logging:
   level: debug
   format: text
-`, projectDir, mockOIDC.Issuer(), mockOIDC.ClientID, mockOIDC.ClientSecret, redisAddr())
+`, port, serverBaseURL, projectDir, mockOIDC.Issuer(), mockOIDC.ClientID, mockOIDC.ClientSecret, redisAddr())
 
 	if err := os.WriteFile(configPath, []byte(config), 0644); err != nil {
 		return fmt.Errorf("failed to write config: %w", err)
@@ -235,8 +254,6 @@ logging:
 		cancel:      cancel,
 		output:      &serverOutput,
 	}
-	serverBaseURL = "http://localhost:18080"
-
 	// Wait for server to be ready
 	fmt.Println("Waiting for server to be ready...")
 	if !waitForServer(serverBaseURL+"/api/auth/session", 10*time.Second) {
