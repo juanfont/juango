@@ -42,13 +42,16 @@ go install github.com/juanfont/juango@latest
 ## Create a new project
 
 ```bash
-juango init <name> -m <module-path> [-p <port>] [-d "<description>"]
+juango init <name> -m <module-path> [-p <port>] [-d "<description>"] [--existing]
 ```
 
 - `<name>` (positional, required): lowercase alphanumeric with hyphens only.
 - `-m, --module` (**required**): Go module path, e.g. `github.com/myorg/myapp`.
 - `-p, --port` (default `8080`): default port baked into config and templates.
 - `-d, --description`: project description.
+- `--existing`: generate into `<name>/` even if it is already there (run from its
+  parent). Files already in it are never overwritten; `init` lists the ones it kept.
+  Without the flag an existing directory is refused.
 
 Concrete example:
 
@@ -78,6 +81,9 @@ openssl rand -hex 16   # -> session.encryption_key
 juango dev
 # or build + serve for a production-style run:
 just build && ./acme-portal serve -c config.yml
+
+# 5. Sign in once, then make yourself an admin. Signing in makes nobody one.
+go run ./cmd/acme-portal make-admin -c config.yml <email>
 ```
 
 `juango dev` must be run from inside the project (it requires `go.mod` and
@@ -134,9 +140,12 @@ for manual testing.
 
 ## Key gotchas
 
-- **First OIDC login becomes admin.** First-user bootstrap is wired
-  (`oidcHandlers.WithUserCounter`): the first user to log in via OIDC is
-  auto-promoted to admin. Subsequent users are not.
+- **Signing in makes nobody an admin.** The first admin is made by hand, after
+  their first sign-in: `<name> make-admin -c config.yml <email>`. `serve` logs a
+  warning while there is none.
+- **Client addresses come from `clientip`.** `X-Forwarded-For` is believed only
+  from `trusted_proxies` (default loopback). Read the address with
+  `clientip.FromRequest(r)`, never from the header.
 - **Background tasks are opt-in.** `tasks.enabled` defaults to `false`. When
   disabled, the task API handler returns 503 and `worker` exits with an error.
   Enabling tasks requires Redis.

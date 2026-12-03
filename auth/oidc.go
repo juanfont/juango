@@ -10,11 +10,14 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
+	"slices"
 	"strings"
 
 	"github.com/coreos/go-oidc/v3/oidc"
 	"github.com/google/uuid"
 	"github.com/gorilla/sessions"
+	"github.com/juanfont/juango/clientip"
 	"github.com/juanfont/juango/types"
 	"github.com/rs/zerolog/log"
 	"golang.org/x/oauth2"
@@ -24,6 +27,30 @@ const (
 	// OIDCCallbackPath is the default callback path for OIDC.
 	OIDCCallbackPath = "/api/oidc/callback"
 )
+
+// microsoftIssuerHosts are the Entra ID / Azure AD sign-in hosts across Microsoft's
+// clouds, plus the legacy v1.0 issuer host. Their profile photos come from the Graph
+// API.
+var microsoftIssuerHosts = []string{
+	"login.microsoftonline.com",        // global
+	"login.microsoftonline.us",         // US government
+	"login.microsoftonline.de",         // Germany (legacy)
+	"login.partner.microsoftonline.cn", // China (21Vianet)
+	"sts.windows.net",                  // legacy v1.0 issuer
+}
+
+// isMicrosoftIssuer reports whether the issuer URL belongs to Microsoft Entra ID.
+// It compares the parsed host against a known allowlist, so an issuer cannot opt
+// into Microsoft-specific handling by embedding a magic string in its path or
+// domain name.
+func isMicrosoftIssuer(issuer string) bool {
+	u, err := url.Parse(issuer)
+	if err != nil {
+		return false
+	}
+
+	return slices.Contains(microsoftIssuerHosts, strings.ToLower(u.Hostname()))
+}
 
 // OIDCProvider handles OIDC authentication.
 type OIDCProvider struct {
@@ -66,11 +93,7 @@ func NewOIDCProvider(ctx context.Context, cfg OIDCProviderConfig) (*OIDCProvider
 		Scopes: cfg.OIDCConfig.Scopes,
 	}
 
-	// Microsoft Entra ID requires skipping signature check
-	verifier := provider.Verifier(&oidc.Config{
-		ClientID:                   cfg.OIDCConfig.ClientID,
-		InsecureSkipSignatureCheck: strings.Contains(cfg.OIDCConfig.Issuer, "microsoft"),
-	})
+	verifier := provider.Verifier(verifierConfig(cfg.OIDCConfig.ClientID, cfg.OIDCConfig.Issuer))
 
 	return &OIDCProvider{
 		serverURL:    cfg.ServerURL,
@@ -107,8 +130,9 @@ func (p *OIDCProvider) UserInfo(ctx context.Context, token *oauth2.Token) (*oidc
 	return p.provider.UserInfo(ctx, oauth2.StaticTokenSource(token))
 }
 
-// ProcessCallback handles the OIDC callback and returns claims.
-func (p *OIDCProvider) ProcessCallback(ctx context.Context, code, expectedNonce string, token *oauth2.Token) (*types.OIDCClaims, error) {
+// ProcessCallback verifies the ID token from an already-exchanged OIDC token and
+// returns the resulting claims.
+func (p *OIDCProvider) ProcessCallback(ctx context.Context, expectedNonce string, token *oauth2.Token) (*types.OIDCClaims, error) {
 	// Extract the ID Token from OAuth2 token
 	rawIDToken, ok := token.Extra("id_token").(string)
 	if !ok {
@@ -148,7 +172,7 @@ func (p *OIDCProvider) ProcessCallback(ctx context.Context, code, expectedNonce 
 			pictureURL := cmp.Or(claims.ProfilePictureURL, userinfo2.Picture)
 
 			// Handle Microsoft Entra ID profile photos
-			isMicrosoft := strings.Contains(claims.Iss, "login.microsoftonline.com")
+			isMicrosoft := isMicrosoftIssuer(claims.Iss)
 			if isMicrosoft && pictureURL != "" {
 				dataURL := fetchMicrosoftGraphPhoto(ctx, token.AccessToken, pictureURL)
 				if dataURL != "" {
@@ -163,6 +187,14 @@ func (p *OIDCProvider) ProcessCallback(ctx context.Context, code, expectedNonce 
 	}
 
 	return &claims, nil
+}
+
+// verifierConfig checks ID tokens for this client. Signatures are always checked.
+// They used to be skipped for Microsoft issuers, but Entra ID signs its tokens and
+// they verify against the tenant's keys (use the tenant-specific v2.0 issuer). The
+// issuer parameter stays so the rule is tested per issuer.
+func verifierConfig(clientID, _ string) *oidc.Config {
+	return &oidc.Config{ClientID: clientID}
 }
 
 // GenerateRandomState generates a secure random state string for OIDC flows.
@@ -253,11 +285,6 @@ type AdminAuditStore interface {
 	GetDistinctResourceTypes(ctx context.Context) ([]string, error)
 }
 
-// UserCounter is used for first-user bootstrap to check if any users exist.
-type UserCounter interface {
-	CountUsers(ctx context.Context) (int, error)
-}
-
 // OIDCHandlers provides HTTP handlers for OIDC authentication.
 type OIDCHandlers struct {
 	provider     *OIDCProvider
@@ -265,12 +292,6 @@ type OIDCHandlers struct {
 	cookieName   string
 	userStore    UserStore
 	auditLogger  AuditLogger
-	userCounter  UserCounter
-}
-
-// WithUserCounter sets the UserCounter for first-user bootstrap.
-func (h *OIDCHandlers) WithUserCounter(uc UserCounter) {
-	h.userCounter = uc
 }
 
 // NewOIDCHandlers creates new OIDC handlers.
@@ -306,6 +327,7 @@ func (h *OIDCHandlers) LoginHandler(w http.ResponseWriter, r *http.Request) {
 
 	session.Values["state"] = state
 	session.Values["nonce"] = nonce
+	rememberNext(r, session)
 
 	if err := session.Save(r, w); err != nil {
 		types.WriteHTTPError(w, err)
@@ -355,7 +377,7 @@ func (h *OIDCHandlers) CallbackHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Process callback and get claims
-	claims, err := h.provider.ProcessCallback(ctx, r.URL.Query().Get("code"), expectedNonce, token)
+	claims, err := h.provider.ProcessCallback(ctx, expectedNonce, token)
 	if err != nil {
 		types.WriteHTTPError(w, types.NewHTTPError(http.StatusInternalServerError, "Failed to process OIDC callback", err))
 		return
@@ -373,42 +395,6 @@ func (h *OIDCHandlers) CallbackHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// First-user bootstrap: promote the first user to admin
-	if h.userCounter != nil && !user.IsAdmin {
-		if count, err := h.userCounter.CountUsers(ctx); err == nil && count == 1 {
-			// This is the only user — promote to admin
-			if adminStore, ok := h.userStore.(interface {
-				UpdateUser(ctx context.Context, user *types.User) error
-			}); ok {
-				user.IsAdmin = true
-				if err := adminStore.UpdateUser(ctx, user); err != nil {
-					log.Error().Err(err).Msg("Failed to bootstrap first user as admin")
-				} else {
-					log.Info().
-						Str("user_id", user.ID.String()).
-						Str("email", user.Email).
-						Msg("First user bootstrapped as admin")
-
-					if h.auditLogger != nil {
-						bootstrapLog := types.NewAuditLog(
-							&types.NullUUID{UUID: user.ID, Valid: true},
-							types.ActionFirstUserBootstrap,
-							types.ResourceTypeUser,
-							user.ID.String(),
-						).WithChanges(map[string]interface{}{
-							"email":  user.Email,
-							"reason": "first user in the system",
-						}).WithIPAddress(GetClientIP(r)).WithUserAgent(r.UserAgent())
-
-						if err := h.auditLogger.CreateAuditLog(ctx, bootstrapLog); err != nil {
-							log.Error().Err(err).Msg("Failed to create audit log for first user bootstrap")
-						}
-					}
-				}
-			}
-		}
-	}
-
 	// Create audit log
 	if h.auditLogger != nil {
 		auditLog := types.NewAuditLog(
@@ -419,7 +405,7 @@ func (h *OIDCHandlers) CallbackHandler(w http.ResponseWriter, r *http.Request) {
 		).WithChanges(map[string]interface{}{
 			"email":        user.Email,
 			"display_name": user.DisplayName,
-		}).WithIPAddress(GetClientIP(r)).WithUserAgent(r.UserAgent())
+		}).WithIPAddress(clientip.FromRequest(r)).WithUserAgent(r.UserAgent())
 
 		if err := h.auditLogger.CreateAuditLog(ctx, auditLog); err != nil {
 			log.Error().Err(err).Msg("Failed to create audit log for login")
@@ -435,13 +421,16 @@ func (h *OIDCHandlers) CallbackHandler(w http.ResponseWriter, r *http.Request) {
 
 	session.Values["logged"] = true
 	session.Values["user_id"] = user.ID.String()
+	// Back where the user was going when login was asked of them.
+	next := takeNext(session)
 
 	if err := session.Save(r, w); err != nil {
 		types.WriteHTTPError(w, err)
 		return
 	}
 
-	http.Redirect(w, r, "/", http.StatusFound)
+	// next is takeNext's: safeNext parsed it, a path of the app's own or "/".
+	http.Redirect(w, r, next, http.StatusFound)
 }
 
 // LogoutHandler handles logout.
@@ -467,7 +456,7 @@ func (h *OIDCHandlers) LogoutHandler(w http.ResponseWriter, r *http.Request) {
 			types.ActionUserLoggedOut,
 			types.ResourceTypeUser,
 			userID.String(),
-		).WithIPAddress(GetClientIP(r)).WithUserAgent(r.UserAgent())
+		).WithIPAddress(clientip.FromRequest(r)).WithUserAgent(r.UserAgent())
 
 		if err := h.auditLogger.CreateAuditLog(ctx, auditLog); err != nil {
 			log.Error().Err(err).Msg("Failed to create audit log for logout")

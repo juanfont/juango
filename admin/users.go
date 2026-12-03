@@ -7,14 +7,15 @@ import (
 	"github.com/google/uuid"
 	"github.com/gorilla/mux"
 	"github.com/juanfont/juango/auth"
+	"github.com/juanfont/juango/clientip"
 	"github.com/juanfont/juango/types"
 	"github.com/rs/zerolog/log"
 )
 
 // AdminAPIHandlers provides HTTP handlers for admin user and audit log APIs.
 type AdminAPIHandlers struct {
-	userStore   auth.AdminUserStore
-	auditStore  auth.AdminAuditStore
+	userStore  auth.AdminUserStore
+	auditStore auth.AdminAuditStore
 }
 
 // NewAdminAPIHandlers creates new admin API handlers.
@@ -214,7 +215,7 @@ func (h *AdminAPIHandlers) UpdateUserHandler(w http.ResponseWriter, r *http.Requ
 			types.ResourceTypeUser,
 			user.ID.String(),
 		).WithChanges(changes).
-			WithIPAddress(auth.GetClientIP(r)).
+			WithIPAddress(clientip.FromRequest(r)).
 			WithUserAgent(r.UserAgent())
 		auditLog.AddDetail("admin_email", adminUser.Email)
 

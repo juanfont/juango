@@ -9,7 +9,7 @@ import (
 	"github.com/rs/zerolog"
 	"github.com/rs/zerolog/log"
 	"github.com/spf13/cobra"
-	"{{.ModulePath}}"
+	{{.PackageName}} "{{.ModulePath}}"
 	"{{.ModulePath}}/internal/types"
 )
 
@@ -42,7 +42,7 @@ func runServe(cmd *cobra.Command, args []string) error {
 	}
 
 	// Create app
-	app, err := {{.ProjectNameLower}}.New(config)
+	app, err := {{.PackageName}}.New(config)
 	if err != nil {
 		return err
 	}

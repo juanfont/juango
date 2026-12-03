@@ -6,7 +6,7 @@ interface AuthContextType {
   user: User | null
   session: SessionResponse | null
   isLoading: boolean
-  login: () => void
+  login: (next?: string | null) => void
   logout: () => Promise<void>
   refreshAuth: () => Promise<void>
 }
@@ -43,21 +43,17 @@ export function AuthProvider({ children, loginPath = '/login' }: AuthProviderPro
     try {
       const data: SessionResponse = await apiClient.checkSession()
 
+      // Logged out, ProtectedRoute sends to login with ?next=. A page load to a bare
+      // loginPath here would lose where the user was going.
       if (data.authenticated && data.user) {
         setUser(data.user)
         setSession(data)
       } else {
         clearAuth()
-        if (window.location.pathname !== loginPath) {
-          window.location.href = loginPath
-        }
       }
     } catch (error) {
       console.error('Auth check failed:', error)
       clearAuth()
-      if (window.location.pathname !== loginPath) {
-        window.location.href = loginPath
-      }
     } finally {
       setIsLoading(false)
     }
@@ -71,8 +67,8 @@ export function AuthProvider({ children, loginPath = '/login' }: AuthProviderPro
     checkAuth()
   }, [checkAuth])
 
-  const login = () => {
-    apiClient.login()
+  const login = (next?: string | null) => {
+    apiClient.login(next)
   }
 
   const logout = async () => {

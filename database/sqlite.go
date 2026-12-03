@@ -39,13 +39,14 @@ type Config struct {
 	Schema string
 }
 
-// New creates a new Database instance with the given path and schema.
-func New(path string, schema string) (*Database, error) {
+// New creates a new Database instance with the given path and schema. updates are
+// the squibble rules that bring an older schema to the current one, oldest first.
+func New(path string, schema string, updates ...squibble.UpdateRule) (*Database, error) {
 	// Register types for session serialization
 	registerGobTypes()
 
 	log.Debug().Msgf("Opening database: %s", path)
-	db, err := openDatabase(path, schema)
+	db, err := openDatabase(path, schema, updates)
 	if err != nil {
 		return nil, err
 	}
@@ -53,8 +54,9 @@ func New(path string, schema string) (*Database, error) {
 	return &Database{db: db}, nil
 }
 
-// NewWithConfig creates a new Database with custom configuration.
-func NewWithConfig(cfg *sqliteconfig.Config, schema string) (*Database, error) {
+// NewWithConfig creates a new Database with custom configuration. updates are as
+// for New.
+func NewWithConfig(cfg *sqliteconfig.Config, schema string, updates ...squibble.UpdateRule) (*Database, error) {
 	registerGobTypes()
 
 	connectionURL, err := cfg.ToURL()
@@ -84,7 +86,7 @@ func NewWithConfig(cfg *sqliteconfig.Config, schema string) (*Database, error) {
 
 	// Apply schema if provided
 	if schema != "" {
-		s := &squibble.Schema{Current: schema}
+		s := &squibble.Schema{Current: schema, Updates: updates}
 		if err := s.Apply(context.Background(), db.DB); err != nil {
 			db.Close()
 			return nil, fmt.Errorf("%w: %w", ErrApplySchema, err)
@@ -102,9 +104,11 @@ func registerGobTypes() {
 	gob.Register(types.ImpersonationState{})
 	gob.Register(sql.NullString{})
 	gob.Register(sql.NullTime{})
+	gob.Register(types.NullString{})
+	gob.Register(types.NullTime{})
 }
 
-func openDatabase(path string, schema string) (*sqlx.DB, error) {
+func openDatabase(path string, schema string, updates []squibble.UpdateRule) (*sqlx.DB, error) {
 	isNewDatabase := false
 	if path != ":memory:" {
 		if _, err := os.Stat(path); os.IsNotExist(err) {
@@ -146,7 +150,7 @@ func openDatabase(path string, schema string) (*sqlx.DB, error) {
 
 	// Apply schema if provided
 	if schema != "" {
-		s := &squibble.Schema{Current: schema}
+		s := &squibble.Schema{Current: schema, Updates: updates}
 		if err := s.Apply(context.Background(), db.DB); err != nil {
 			db.Close()
 			return nil, fmt.Errorf("%w: %w", ErrApplySchema, err)

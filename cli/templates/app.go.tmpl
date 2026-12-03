@@ -1,4 +1,4 @@
-package {{.ProjectNameLower}}
+package {{.PackageName}}
 
 import (
 	"context"
@@ -96,6 +96,7 @@ func (a *App) Serve() error {
 	router.Use(middleware.Metrics())
 	router.Use(middleware.Logging(log.Logger))
 	router.Use(middleware.Recovery())
+	router.Use(middleware.NoFrames())
 
 	// Metrics endpoint
 	router.HandleFunc("/metrics", func(w http.ResponseWriter, r *http.Request) {
@@ -106,6 +107,13 @@ func (a *App) Serve() error {
 	ctx := context.Background()
 	if _, err := api.NewApp(ctx, a.config, a.db, a.taskClient, router); err != nil {
 		return err
+	}
+
+	// Signing in makes nobody an admin. While there is none, say how to get one.
+	if admins, err := a.db.CountAdminUsers(ctx); err != nil {
+		log.Error().Err(err).Msg("Checking for an admin")
+	} else if admins == 0 {
+		log.Warn().Msg("No admin yet. Sign in once, then run: {{.ProjectName}} make-admin <email>")
 	}
 
 	// Serve frontend

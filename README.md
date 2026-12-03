@@ -12,12 +12,14 @@ This project has been created with [Claude](https://claude.ai) (Anthropic's AI a
 
 - **CLI scaffolding** - `juango init myapp` creates a complete project structure
 - **OIDC authentication** - Plug-and-play with any OIDC provider (Entra ID, Okta, Auth0, etc.)
-- **First-user bootstrap** - First OIDC login is automatically promoted to admin
+- **Explicit admins** - Signing in makes nobody an admin; `make-admin <email>` grants the first one
 - **Session management** - Secure cookie-based sessions with SQLite backend
 - **Admin mode** - Time-limited elevated privileges with audit logging
 - **User impersonation** - Debug issues as another user (admin only)
 - **Admin API** - User management, stats, and audit log querying with filtering/pagination
 - **Audit logging** - Track all sensitive operations with actor/impersonator awareness
+- **Proxy-aware client addresses** - `X-Forwarded-For` is believed only from `trusted_proxies`
+- **Return after login** - `?next=` brings users back to the page they asked for, never to another site
 - **Health endpoint** - `GET /api/health` with database connectivity check
 - **Frontend serving** - Dev proxy to Vite, embedded SPA in production
 - **SQLite with WAL** - Simple, fast, single-file database
@@ -35,7 +37,7 @@ go install github.com/juanfont/juango@latest
 
 ```bash
 # Create a new project
-juango init myapp
+juango init myapp -m github.com/you/myapp
 cd myapp
 
 # Configure OIDC (edit config.yml with your provider details)
@@ -45,7 +47,8 @@ vim config.yml
 # Start development (runs Vite + Go concurrently)
 juango dev
 
-# Visit http://localhost:8080
+# Visit http://localhost:8080 and sign in, then make yourself an admin
+go run ./cmd/myapp make-admin -c config.yml you@example.com
 ```
 
 > **Using an AI coding agent?** See [`AGENTS.md`](AGENTS.md) for a concise guide to
@@ -104,11 +107,19 @@ myapp/
 
 ### `juango init <project-name>`
 
-Creates a new project with all the scaffolding.
+Creates a new project with all the scaffolding. The module path is required.
 
 ```bash
-juango init myapp                           # Uses github.com/user/myapp
-juango init myapp -m github.com/org/myapp   # Custom module path
+juango init myapp -m github.com/org/myapp
+```
+
+To scaffold into a directory that is already there, such as a repository you have
+just cloned, run it from the parent directory with `--existing`. No file already in
+the directory is overwritten; the ones kept are listed so you can merge them by hand.
+Without the flag an existing directory is refused.
+
+```bash
+juango init myapp -m github.com/org/myapp --existing
 ```
 
 ### `juango dev`
@@ -140,7 +151,9 @@ myapp serve -c config.yml
 
 ### `myapp make-admin <email>`
 
-Promotes a user to admin by email address.
+Promotes a user to admin by email address. The user must have signed in once.
+Signing in makes nobody an admin, so this is how the first admin is made; `serve`
+logs a warning while there is none.
 
 ```bash
 myapp make-admin -c config.yml user@example.com
@@ -230,9 +243,6 @@ router.HandleFunc("/api/auth/login", handlers.LoginHandler)
 router.HandleFunc("/api/auth/logout", handlers.LogoutHandler).Methods("POST")
 router.HandleFunc(provider.CallbackPath(), handlers.CallbackHandler)
 
-// Enable first-user bootstrap (first OIDC login gets auto-promoted to admin)
-handlers.WithUserCounter(database)
-
 // Protect routes
 middleware := auth.NewSessionMiddleware(sessionStore, "session", userStore, auditLogger, 30*time.Minute)
 router.HandleFunc("/api/protected", middleware.RequireAuth(myHandler))
@@ -245,7 +255,6 @@ router.HandleFunc("/api/admin-only", middleware.RequireAuth(middleware.RequireAd
 - `auth.AuditLogger` - `CreateAuditLog`
 - `auth.AdminUserStore` - Extends UserStore with `GetAllUsers`, `GetUserByEmail`, `UpdateUser`, `CountUsers`, `CountAdminUsers`, `CountActiveUsers`, `CountNewUsers`
 - `auth.AdminAuditStore` - Extends AuditLogger with `GetAuditLogs`, `CountAuditLogs`, `GetDistinctActions`, `GetDistinctResourceTypes`
-- `auth.UserCounter` - `CountUsers` (used for first-user bootstrap)
 
 ### `juango/admin`
 
@@ -290,7 +299,23 @@ import "github.com/juanfont/juango/middleware"
 router.Use(middleware.Logging(logger))    // Request logging with zerolog
 router.Use(middleware.Metrics())          // Prometheus metrics
 router.Use(middleware.Recovery())         // Panic recovery
+router.Use(middleware.NoFrames())         // Keep pages out of other sites' frames
 router.Use(middleware.CORS(nil))          // CORS (nil = permissive defaults)
+```
+
+### `juango/clientip`
+
+The address of the client behind a reverse proxy. `X-Forwarded-For` is read only
+when the peer is a trusted proxy, and from the right, the end a proxy appends to.
+`X-Real-IP` is never read. Audit records use it.
+
+```go
+import "github.com/juanfont/juango/clientip"
+
+resolver, err := clientip.NewClientIP(config.TrustedProxies) // empty means loopback
+router.Use(resolver.Middleware)                              // resolve once per request
+
+ip := clientip.FromRequest(r) // in a handler; the peer address if the middleware didn't run
 ```
 
 ### `juango/database`
@@ -305,6 +330,10 @@ var schema string
 
 db, _ := database.New("app.db", schema)
 defer db.Close()
+
+// Once the database holds data you can't drop, pass the squibble update rules
+// that take an older schema to the current one, oldest first:
+//   database.New("app.db", schema, updates...)
 
 // Transactions
 db.WithTx(ctx, func(tx *sqlx.Tx) error {
@@ -394,6 +423,11 @@ Example `config.yml`:
 listen_addr: ":8080"
 advertise_url: "http://localhost:8080"
 admin_mode_timeout: 30m
+
+# Proxies allowed to say who the client is, in X-Forwarded-For.
+trusted_proxies:
+  - 127.0.0.0/8
+  - ::1/128
 
 database:
   path: "myapp.db"
@@ -486,7 +520,7 @@ a generated project with `just test` (or `npm test` in `frontend/`).
 
 ### Test Coverage
 
-- **API Tests**: Session management, OIDC flow (verified authenticated), protected endpoints, logout, health endpoint, first-user bootstrap
+- **API Tests**: Session management, OIDC flow (verified authenticated), protected endpoints, logout, health endpoint, `make-admin`, `?next=` after login, security headers, client address in the audit log
 - **Browser Tests**: Real headless-Chrome login flow, asserting an authenticated session
 - **Scaffolding Tests**: Project structure, module path handling, frontend deps/imports, full build, frontend Vitest run, mock OIDC end-to-end
 - **Background Tasks**: Worker processes an enqueued task (against Redis)

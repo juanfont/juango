@@ -19,14 +19,14 @@ type AuditLogFilter struct {
 
 // UserStats holds statistics about users in the system.
 type UserStats struct {
-	TotalUsers      int `json:"total_users"`
-	AdminUsers      int `json:"admin_users"`
-	ActiveUsers30d  int `json:"active_users_30d"`
-	ActiveUsers7d   int `json:"active_users_7d"`
-	ActiveUsers24h  int `json:"active_users_24h"`
-	NewUsers30d     int `json:"new_users_30d"`
-	NewUsers7d      int `json:"new_users_7d"`
-	InactiveUsers   int `json:"inactive_users"`
+	TotalUsers     int `json:"total_users"`
+	AdminUsers     int `json:"admin_users"`
+	ActiveUsers30d int `json:"active_users_30d"`
+	ActiveUsers7d  int `json:"active_users_7d"`
+	ActiveUsers24h int `json:"active_users_24h"`
+	NewUsers30d    int `json:"new_users_30d"`
+	NewUsers7d     int `json:"new_users_7d"`
+	InactiveUsers  int `json:"inactive_users"`
 }
 
 // AuditLogStats holds statistics about audit log entries.

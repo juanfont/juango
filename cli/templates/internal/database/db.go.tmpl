@@ -11,17 +11,23 @@ import (
 	"github.com/juanfont/juango/database"
 	juangotypes "github.com/juanfont/juango/types"
 	"github.com/jmoiron/sqlx"
+	"github.com/tailscale/squibble"
 )
 
 //go:embed sql/schema.sql
 var dbSchema string
+
+// schemaUpdates take each deployed schema to the next, oldest first. Empty while a
+// schema change still means recreating the database; README.md says when and how to
+// add a rule.
+var schemaUpdates = []squibble.UpdateRule{}
 
 type Database struct {
 	*database.Database
 }
 
 func New(path string) (*Database, error) {
-	db, err := database.New(path, dbSchema)
+	db, err := database.New(path, dbSchema, schemaUpdates...)
 	if err != nil {
 		return nil, err
 	}

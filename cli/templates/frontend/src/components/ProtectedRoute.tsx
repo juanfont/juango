@@ -1,5 +1,5 @@
 import { type ReactNode } from 'react'
-import { Navigate } from 'react-router-dom'
+import { Navigate, useLocation } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
 
 interface ProtectedRouteProps {
@@ -14,6 +14,7 @@ export function ProtectedRoute({
   loadingComponent,
 }: ProtectedRouteProps) {
   const { user, isLoading } = useAuth()
+  const { pathname, search } = useLocation()
 
   if (isLoading) {
     return loadingComponent ?? (
@@ -23,8 +24,10 @@ export function ProtectedRoute({
     )
   }
 
+  // Login goes on to where the user was going.
   if (!user) {
-    return <Navigate to={loginPath} replace />
+    const next = pathname + search
+    return <Navigate to={next === '/' ? loginPath : `${loginPath}?${new URLSearchParams({ next })}`} replace />
   }
 
   return <>{children}</>

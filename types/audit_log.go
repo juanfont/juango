@@ -1,7 +1,6 @@
 package types
 
 import (
-	"database/sql"
 	"database/sql/driver"
 	"time"
 
@@ -44,16 +43,16 @@ func (n NullUUID) Value() (driver.Value, error) {
 
 // AuditLog represents a log entry for tracking changes in the system.
 type AuditLog struct {
-	ID           int64          `db:"id" json:"id"`
-	Timestamp    time.Time      `db:"timestamp" json:"timestamp"`
-	ActorUserID  NullUUID       `db:"actor_user_id" json:"actor_user_id"`
-	ActorName    string         `db:"actor_name" json:"actor_name,omitempty"`
-	Action       string         `db:"action" json:"action"`
-	ResourceType string         `db:"resource_type" json:"resource_type"`
-	ResourceID   string         `db:"resource_id" json:"resource_id"`
-	Changes      JSONMap        `db:"changes" json:"changes"`
-	IPAddress    sql.NullString `db:"ip_address" json:"ip_address,omitempty"`
-	UserAgent    sql.NullString `db:"user_agent" json:"user_agent,omitempty"`
+	ID           int64      `db:"id" json:"id"`
+	Timestamp    time.Time  `db:"timestamp" json:"timestamp"`
+	ActorUserID  NullUUID   `db:"actor_user_id" json:"actor_user_id"`
+	ActorName    string     `db:"actor_name" json:"actor_name,omitempty"`
+	Action       string     `db:"action" json:"action"`
+	ResourceType string     `db:"resource_type" json:"resource_type"`
+	ResourceID   string     `db:"resource_id" json:"resource_id"`
+	Changes      JSONMap    `db:"changes" json:"changes"`
+	IPAddress    NullString `db:"ip_address" json:"ip_address"`
+	UserAgent    NullString `db:"user_agent" json:"user_agent"`
 }
 
 // Audit log action constants.
@@ -73,7 +72,6 @@ const (
 	ActionImpersonationExpired = "user.impersonation_expired"
 	ActionUserAdminGranted     = "user.admin_granted"
 	ActionUserAdminRevoked     = "user.admin_revoked"
-	ActionFirstUserBootstrap   = "user.first_user_bootstrap"
 
 	// Task actions
 	ActionTaskCreated   = "task.created"
@@ -129,7 +127,7 @@ func (a *AuditLog) WithBeforeAfter(before, after interface{}) *AuditLog {
 // WithIPAddress adds IP address to the audit log.
 func (a *AuditLog) WithIPAddress(ip string) *AuditLog {
 	if ip != "" {
-		a.IPAddress = sql.NullString{String: ip, Valid: true}
+		a.IPAddress = NewNullString(ip)
 	}
 	return a
 }
@@ -137,7 +135,7 @@ func (a *AuditLog) WithIPAddress(ip string) *AuditLog {
 // WithUserAgent adds user agent to the audit log.
 func (a *AuditLog) WithUserAgent(ua string) *AuditLog {
 	if ua != "" {
-		a.UserAgent = sql.NullString{String: ua, Valid: true}
+		a.UserAgent = NewNullString(ua)
 	}
 	return a
 }
