@@ -1,6 +1,6 @@
 module github.com/juanfont/juango
 
-go 1.26.3
+go 1.27.5
 
 require (
 	github.com/chromedp/cdproto v0.0.0-20250724212937-08a3db8b4327
@@ -11,7 +11,7 @@ require (
 	github.com/gorilla/sessions v1.4.0
 	github.com/hibiken/asynq v0.26.0
 	github.com/jmoiron/sqlx v1.4.0
-	github.com/juanfont/sqlitestore v0.0.0-20261212114403-dbc889d1be35
+	github.com/juanfont/sqlitestore v0.1.0
 	github.com/oauth2-proxy/mockoidc v0.0.0-20240214162133-caebfff84d25
 	github.com/prometheus/client_golang v1.23.2
 	github.com/prometheus/client_model v0.6.2

@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -153,5 +154,28 @@ func TestCopyFrameKeepsExistingFiles(t *testing.T) {
 	}
 	if got, _ := os.ReadFile(mine); string(got) != "package auth // mine\n" {
 		t.Errorf("the file that was there was overwritten: %q", got)
+	}
+}
+
+// The generated Dockerfile builds with the Go version the generated go.mod asks for.
+// The official images don't download another toolchain, so an older one fails to build.
+func TestGeneratedDockerfileUsesGoModsGoVersion(t *testing.T) {
+	dir := generated(t, "git.example.com/team/myapp")
+
+	goMod, err := os.ReadFile(filepath.Join(dir, "go.mod"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	version := regexp.MustCompile(`(?m)^go (\S+)$`).FindSubmatch(goMod)
+	if version == nil {
+		t.Fatal("go.mod has no go directive")
+	}
+
+	dockerfile, err := os.ReadFile(filepath.Join(dir, "Dockerfile"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "FROM golang:" + string(version[1]) + "-alpine"; !bytes.Contains(dockerfile, []byte(want)) {
+		t.Errorf("the Dockerfile does not build from %q", want)
 	}
 }
