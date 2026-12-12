@@ -1,0 +1,106 @@
+openapi: 3.1.0
+info:
+  title: {{.ProjectNameTitle}} API
+  version: "1.0"
+  description: |
+    The API of {{.ProjectNameTitle}}, for scripts and other programs.
+
+    Send an API token with every request:
+
+        Authorization: Bearer <token>
+
+    Create one on the API tokens page of the application. A token acts as the
+    person or service account it belongs to, limited to the scopes chosen when it
+    was created. A token never has admin rights.
+
+    What is changed through the API is recorded in the audit log with the token
+    that changed it. Each token may make 60 requests a minute.
+servers:
+  - url: /
+security:
+  - bearerAuth: []
+tags:
+  - name: Account
+    description: Who a token acts as.
+paths:
+  /api/v1/me:
+    get:
+      tags: [Account]
+      operationId: getMe
+      summary: Current user and token
+      description: Returns who the token acts as, and the token's scopes and expiry. A quick way to test a token.
+      x-required-scope: profile:read
+      responses:
+        "200":
+          description: The token's owner and the token.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Me" }
+              example:
+                user: { id: "3fa85f64-5717-4562-b3fc-2c963f66afa6", email: "jane.doe@example.com", name: "Jane Doe" }
+                token: { id: "9b2d6f1c-0e4a-4c8e-9d3b-6a1f2e7c5b40", name: "reporting script", scopes: ["profile:read"], expires_at: "2030-01-01T00:00:00Z" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: An API token, created on the API tokens page.
+  responses:
+    Unauthorized:
+      description: The token is missing, invalid, expired or revoked.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { error: "API token has expired", code: invalid_token }
+    Forbidden:
+      description: The token lacks the scope the endpoint requires.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { error: 'This endpoint requires the "profile:read" scope', code: insufficient_scope }
+    RateLimited:
+      description: Too many requests. The Retry-After header says how many seconds to wait.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { error: "Rate limit exceeded", code: rate_limited }
+    NotFound:
+      description: There is no such endpoint or resource.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { error: "No such endpoint: GET /api/v1/nothing", code: not_found }
+  schemas:
+    Error:
+      type: object
+      required: [error, code]
+      properties:
+        error: { type: string, description: A message for people. It may change. }
+        code:
+          type: string
+          description: What went wrong, for programs.
+          enum: [missing_token, invalid_token, insufficient_scope, rate_limited, not_found]
+    User:
+      type: object
+      required: [id, email, name]
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string, format: email }
+        name: { type: string }
+    Token:
+      type: object
+      required: [id, name, scopes, expires_at]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string, description: The name given to the token when it was created. }
+        scopes: { type: array, items: { type: string }, description: What the token may do. }
+        expires_at: { type: string, format: date-time }
+    Me:
+      type: object
+      required: [user, token]
+      properties:
+        user: { $ref: "#/components/schemas/User" }
+        token: { $ref: "#/components/schemas/Token" }

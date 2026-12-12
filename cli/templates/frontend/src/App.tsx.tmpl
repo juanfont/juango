@@ -12,6 +12,7 @@ import AdminAuditLogs from './pages/admin/AuditLogs'
 import AdminTasks from './pages/admin/Tasks'
 import AdminTokens from './pages/admin/Tokens'
 import Tokens from './pages/Tokens'
+import ApiDocs from './pages/ApiDocs'
 
 export default function App() {
   return (
@@ -34,6 +35,7 @@ export default function App() {
               <Route path="admin/tasks" element={<AdminTasks />} />
               <Route path="admin/tokens" element={<AdminTokens />} />
               <Route path="tokens" element={<Tokens />} />
+              <Route path="api-docs" element={<ApiDocs />} />
               {/* Add your application-specific routes here */}
             </Route>
           </Routes>

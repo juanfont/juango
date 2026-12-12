@@ -18,12 +18,17 @@ type v1Route struct {
 	Handler func(*App) http.HandlerFunc
 }
 
-// v1Routes is the whole API. Add your endpoints here.
+// v1Routes is the whole API. Add your endpoints here, and describe each in
+// openapi/v1.yaml: a test fails until the two agree.
 var v1Routes = []v1Route{
 	{"GET", "/api/v1/me", ScopeProfileRead, func(a *App) http.HandlerFunc { return a.V1MeHandler }},
 }
 
 func (a *App) registerV1Routes() {
+	// The API's description needs no token.
+	a.router.HandleFunc("/api/v1/openapi.yaml", serveOpenAPIYAML).Methods("GET")
+	a.router.HandleFunc("/api/v1/openapi.json", serveOpenAPIJSON).Methods("GET")
+
 	for _, rt := range v1Routes {
 		a.router.HandleFunc(rt.Path, a.tokenAuth.Require(rt.Scope, rt.Handler(a))).Methods(rt.Method)
 	}

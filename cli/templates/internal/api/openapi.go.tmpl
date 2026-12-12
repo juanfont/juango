@@ -1,0 +1,42 @@
+package api
+
+import (
+	_ "embed"
+	"encoding/json"
+	"net/http"
+	"sync"
+
+	"go.yaml.in/yaml/v3"
+)
+
+// The description of the API under /api/v1, written by hand. openapi_test.go fails
+// when it and v1Routes disagree, so a route can't be added without describing it.
+//
+//go:embed openapi/v1.yaml
+var openAPIYAML []byte
+
+var openAPIJSON = sync.OnceValues(func() ([]byte, error) {
+	var doc any
+	if err := yaml.Unmarshal(openAPIYAML, &doc); err != nil {
+		return nil, err
+	}
+	return json.Marshal(doc)
+})
+
+// serveOpenAPIYAML handles GET /api/v1/openapi.yaml. It needs no token: it is
+// documentation.
+func serveOpenAPIYAML(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/yaml; charset=utf-8")
+	w.Write(openAPIYAML)
+}
+
+// serveOpenAPIJSON handles GET /api/v1/openapi.json.
+func serveOpenAPIJSON(w http.ResponseWriter, r *http.Request) {
+	b, err := openAPIJSON()
+	if err != nil {
+		http.Error(w, "Failed to render the API description", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Write(b)
+}

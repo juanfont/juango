@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { MemoryRouter } from 'react-router-dom'
 import { BreadcrumbProvider } from '../contexts/BreadcrumbContext'
 import type { ApiToken } from '../lib/types'
 import Tokens from './Tokens'
@@ -29,9 +30,11 @@ const token = (over: Partial<ApiToken>): ApiToken => ({
 
 const renderPage = () =>
   render(
-    <BreadcrumbProvider>
-      <Tokens />
-    </BreadcrumbProvider>
+    <MemoryRouter>
+      <BreadcrumbProvider>
+        <Tokens />
+      </BreadcrumbProvider>
+    </MemoryRouter>
   )
 
 beforeEach(() => {

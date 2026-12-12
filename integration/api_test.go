@@ -149,3 +149,35 @@ func TestAPITokenLifecycle(t *testing.T) {
 		t.Errorf("the revoked token: %d %+v, want 401 invalid_token", resp.StatusCode, revoked)
 	}
 }
+
+// The API describes itself to anyone, signed in or not, and what it describes is there.
+func TestAPIDescription(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping integration test in short mode")
+	}
+
+	var doc struct {
+		OpenAPI string `json:"openapi"`
+		Info    struct {
+			Title string `json:"title"`
+		} `json:"info"`
+		Paths map[string]map[string]struct {
+			Scope string `json:"x-required-scope"`
+		} `json:"paths"`
+	}
+	resp := apiCall(t, &http.Client{}, "GET", "/api/v1/openapi.json", "", nil, &doc)
+	if resp.StatusCode != http.StatusOK || !strings.HasPrefix(resp.Header.Get("Content-Type"), "application/json") {
+		t.Fatalf("openapi.json: status %d, Content-Type %q", resp.StatusCode, resp.Header.Get("Content-Type"))
+	}
+	if doc.OpenAPI != "3.1.0" || doc.Info.Title != "Testapp API" {
+		t.Errorf("openapi %q, title %q, want 3.1.0 and the project's title", doc.OpenAPI, doc.Info.Title)
+	}
+	if got := doc.Paths["/api/v1/me"]["get"].Scope; got != "profile:read" {
+		t.Errorf("/api/v1/me requires %q in the description, want profile:read", got)
+	}
+
+	resp = apiCall(t, &http.Client{}, "GET", "/api/v1/openapi.yaml", "", nil, nil)
+	if resp.StatusCode != http.StatusOK || !strings.HasPrefix(resp.Header.Get("Content-Type"), "application/yaml") {
+		t.Errorf("openapi.yaml: status %d, Content-Type %q", resp.StatusCode, resp.Header.Get("Content-Type"))
+	}
+}

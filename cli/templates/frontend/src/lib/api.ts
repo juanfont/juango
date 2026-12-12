@@ -22,6 +22,7 @@ import type {
   CreateApiTokenRequest,
   CreateApiTokenResponse,
 } from "./types"
+import type { OpenApiDocument } from "./openapi"
 
 const DEFAULT_API_BASE = "/api"
 
@@ -196,6 +197,11 @@ export class ApiClient {
 
   async adminRevokeApiToken(id: string): Promise<void> {
     return this.request<void>(`/admin/tokens/${id}`, { method: "DELETE" })
+  }
+
+  // The description of the API under /api/v1, as OpenAPI
+  async getOpenApiSpec(): Promise<OpenApiDocument> {
+    return this.request<OpenApiDocument>("/v1/openapi.json")
   }
 
   // Tasks

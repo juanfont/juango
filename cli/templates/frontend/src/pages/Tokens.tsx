@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { toast } from 'sonner'
 import { useBreadcrumb } from '../contexts/BreadcrumbContext'
 import { getApiClient } from '../lib/api'
@@ -60,7 +61,11 @@ export default function Tokens() {
         <div>
           <h1 className="text-2xl font-bold">API tokens</h1>
           <p className="text-muted-foreground">
-            Tokens let scripts use the API as you. Send one as <code>Authorization: Bearer &lt;token&gt;</code>.
+            Tokens let scripts use the API as you. Send one as <code>Authorization: Bearer &lt;token&gt;</code>.{' '}
+            <Link to="/api-docs" className="text-primary underline underline-offset-2">
+              See what the API offers
+            </Link>
+            .
           </p>
         </div>
         <Button onClick={() => setCreating(true)}>

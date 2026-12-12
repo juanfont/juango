@@ -5,7 +5,8 @@ import (
 )
 
 // The scopes an API token can be limited to. To add one: declare it here with its
-// description, and name it on the routes that need it in v1Routes.
+// description, name it on the routes that need it in v1Routes, and give it as their
+// x-required-scope in openapi/v1.yaml.
 const (
 	ScopeProfileRead apitoken.Scope = "profile:read"
 )

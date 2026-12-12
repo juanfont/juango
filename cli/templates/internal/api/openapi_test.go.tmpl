@@ -1,0 +1,119 @@
+package api
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strings"
+	"testing"
+
+	"go.yaml.in/yaml/v3"
+)
+
+// documented are the operations openapi/v1.yaml describes, as "METHOD path", with
+// the scope each says it requires.
+func documented(t *testing.T) map[string]string {
+	t.Helper()
+
+	var doc struct {
+		Paths map[string]map[string]struct {
+			Scope       *string  `yaml:"x-required-scope"`
+			OperationID string   `yaml:"operationId"`
+			Summary     string   `yaml:"summary"`
+			Tags        []string `yaml:"tags"`
+		} `yaml:"paths"`
+	}
+	if err := yaml.Unmarshal(openAPIYAML, &doc); err != nil {
+		t.Fatalf("openapi/v1.yaml does not parse: %v", err)
+	}
+
+	ops := map[string]string{}
+	for path, methods := range doc.Paths {
+		for method, op := range methods {
+			if op.OperationID == "" || op.Summary == "" || len(op.Tags) == 0 {
+				t.Errorf("%s %s lacks an operationId, a summary or a tag", strings.ToUpper(method), path)
+			}
+			scope := ""
+			if op.Scope != nil {
+				scope = *op.Scope
+			}
+			ops[strings.ToUpper(method)+" "+path] = scope
+		}
+	}
+	return ops
+}
+
+// The description and the routes say the same: every route is described, with the
+// scope the route enforces, and nothing is described that isn't there.
+func TestOpenAPIDescribesTheRoutes(t *testing.T) {
+	described := documented(t)
+
+	registered := map[string]string{}
+	for _, rt := range v1Routes {
+		registered[rt.Method+" "+rt.Path] = string(rt.Scope)
+	}
+
+	for route, scope := range registered {
+		got, ok := described[route]
+		if !ok {
+			t.Errorf("%s is not described in openapi/v1.yaml", route)
+			continue
+		}
+		if got != scope {
+			t.Errorf("%s: openapi/v1.yaml says x-required-scope %q, the route requires %q", route, got, scope)
+		}
+	}
+	for route := range described {
+		if _, ok := registered[route]; !ok {
+			t.Errorf("openapi/v1.yaml describes %s, which is not in v1Routes", route)
+		}
+	}
+}
+
+// A route can't require a scope nobody can give a token, and a scope that no route
+// requires is one people would choose for nothing.
+func TestScopesAndRoutesAgree(t *testing.T) {
+	var used []string
+	for _, rt := range v1Routes {
+		if rt.Scope == "" {
+			continue
+		}
+		if !apiScopes.Has(rt.Scope) {
+			t.Errorf("%s %s requires %q, which is not in apiScopes", rt.Method, rt.Path, rt.Scope)
+		}
+		used = append(used, string(rt.Scope))
+	}
+	for _, info := range apiScopes {
+		if !slices.Contains(used, string(info.Scope)) {
+			t.Errorf("scope %q is required by no route", info.Scope)
+		}
+		if info.Description == "" {
+			t.Errorf("scope %q has no description", info.Scope)
+		}
+	}
+}
+
+func TestOpenAPIIsServedAsYAMLAndJSON(t *testing.T) {
+	w := httptest.NewRecorder()
+	serveOpenAPIJSON(w, httptest.NewRequest(http.MethodGet, "/api/v1/openapi.json", nil))
+	if w.Code != http.StatusOK {
+		t.Fatalf("JSON: status = %d", w.Code)
+	}
+	var doc struct {
+		OpenAPI string         `json:"openapi"`
+		Paths   map[string]any `json:"paths"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &doc); err != nil {
+		t.Fatalf("JSON: %v", err)
+	}
+	if doc.OpenAPI != "3.1.0" || doc.Paths["/api/v1/me"] == nil {
+		t.Errorf("JSON: openapi = %q, paths = %v", doc.OpenAPI, doc.Paths)
+	}
+
+	w = httptest.NewRecorder()
+	serveOpenAPIYAML(w, httptest.NewRequest(http.MethodGet, "/api/v1/openapi.yaml", nil))
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "openapi: 3.1.0") {
+		t.Errorf("YAML: status = %d", w.Code)
+	}
+}
