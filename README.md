@@ -40,6 +40,10 @@ This project has been created with [Claude](https://claude.ai) (Anthropic's AI a
 go install github.com/juanfont/juango@latest
 ```
 
+Creating a project also needs Node.js 22.13 or newer with npm: a 22, a 24, or 26
+and later. `juango version` says which juango is installed; run the command above
+again to update it.
+
 ## Quick Start
 
 ```bash

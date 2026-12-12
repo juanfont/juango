@@ -38,9 +38,15 @@ Current CLI version: see `cli/version.go` (`Version`).
 ## Prerequisites
 
 - **Go** (to build the CLI and generated projects).
-- **Node.js 18+ and npm** — required for scaffolding. `juango init` checks the
-  Node major version and runs `npm install` in `frontend/`; it aborts if Node is
-  missing or older than 18.
+- **Keep the installed CLI current.** `go install github.com/juanfont/juango@latest`.
+  An old `juango` on the PATH generates an old project: before v0.5.0 its frontend
+  install crashes npm 10, and before v0.6.0 the project imports juango as a library.
+- **Node.js 22.13+ and npm** — required for scaffolding: a 22, a 24, or 26 and
+  later. That is what the tools the frontend template pins support (vite, vitest,
+  jsdom). `juango init` checks the version before `npm install` in `frontend/`: it
+  aborts if Node is missing or older, and warns on 23 and 25, which those tools
+  leave out. The rule is `nodeSupport` in `cli/init.go`; look at it again when the
+  template's pins move.
 
 ## Build / install the CLI
 

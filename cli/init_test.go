@@ -356,3 +356,36 @@ func TestGitIgnoresNothingThatIsGenerated(t *testing.T) {
 		})
 	}
 }
+
+// init refuses a Node the generated frontend's tools don't run on, and warns about
+// one they run on but don't support.
+func TestNodeSupport(t *testing.T) {
+	tests := []struct {
+		version string
+		wantErr bool
+		warns   bool
+	}{
+		{"v18.19.1\n", true, false},
+		{"v20.19.0", true, false},
+		{"v22.12.0", true, false}, // one short of what jsdom needs
+		{"v22.13.0", false, false},
+		{"v22.20.0\n", false, false},
+		{"v23.6.0", false, true}, // runs, but vitest and jsdom leave 23 and 25 out
+		{"v24.21.0", false, false},
+		{"v25.1.0", false, true},
+		{"v26.0.0", false, false},
+		{"v27.1.0", false, false},
+		{"not a version", true, false},
+	}
+	for _, tt := range tests {
+		t.Run(strings.TrimSpace(tt.version), func(t *testing.T) {
+			warning, err := nodeSupport(tt.version)
+			if (err != nil) != tt.wantErr {
+				t.Errorf("err = %v, want an error: %v", err, tt.wantErr)
+			}
+			if (warning != "") != tt.warns {
+				t.Errorf("warning = %q, want one: %v", warning, tt.warns)
+			}
+		})
+	}
+}

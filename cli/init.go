@@ -100,14 +100,17 @@ func runInit(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("npm not found in PATH. Please install Node.js and npm first")
 	}
 
-	// Check Node version (need 18+)
+	// Check the Node version against what the frontend's tools need
 	nodeVersionOutput, err := exec.Command("node", "--version").Output()
 	if err != nil {
-		return fmt.Errorf("node not found in PATH. Please install Node.js 18+ first")
+		return fmt.Errorf("node not found in PATH. Please install Node.js %s first", nodeWanted)
 	}
-	nodeMajor := parseNodeMajorVersion(string(nodeVersionOutput))
-	if nodeMajor < 18 {
-		return fmt.Errorf("Node.js 18+ required, found %s", strings.TrimSpace(string(nodeVersionOutput)))
+	nodeWarning, err := nodeSupport(string(nodeVersionOutput))
+	if err != nil {
+		return err
+	}
+	if nodeWarning != "" {
+		fmt.Printf("Warning: %s\n\n", nodeWarning)
 	}
 
 	if _, err := exec.LookPath("go"); err != nil {
@@ -388,13 +391,33 @@ func toTitleCase(s string) string {
 	return strings.Join(words, "")
 }
 
-func parseNodeMajorVersion(version string) int {
-	// "v22.20.0\n" -> 22
-	version = strings.TrimPrefix(strings.TrimSpace(version), "v")
-	parts := strings.Split(version, ".")
-	if len(parts) > 0 {
-		major, _ := strconv.Atoi(parts[0])
-		return major
+// nodeWanted is the Node the generated frontend's tools support, in words. It comes
+// from the engines of what frontend/package.json pins: vite 8 needs 20.19 or 22.12,
+// jsdom 29 needs 22.13 on the 22 line, and vitest 5 supports only 22, 24 and 26 on.
+// Look at it again when those pins move.
+const nodeWanted = "22.13 or newer (22, 24 or 26 and later)"
+
+// nodeSupport says whether the generated frontend's tools run on a Node version, as
+// `node --version` prints it. It is an error when they don't. It is a warning when
+// they run but say they don't support the version: 23 and 25, which vitest and jsdom
+// leave out.
+func nodeSupport(version string) (warning string, err error) {
+	version = strings.TrimSpace(version)
+	parts := strings.Split(strings.TrimPrefix(version, "v"), ".")
+	if len(parts) < 2 {
+		return "", fmt.Errorf("can't read the Node.js version from %q", version)
 	}
-	return 0
+	major, errMajor := strconv.Atoi(parts[0])
+	minor, errMinor := strconv.Atoi(parts[1])
+	if errMajor != nil || errMinor != nil {
+		return "", fmt.Errorf("can't read the Node.js version from %q", version)
+	}
+
+	if major < 22 || (major == 22 && minor < 13) {
+		return "", fmt.Errorf("Node.js %s required, found %s", nodeWanted, version)
+	}
+	if major == 23 || major == 25 {
+		return fmt.Sprintf("Node.js %s is not a release the frontend's tools support: npm will warn, and they may not work. Use Node.js %s.", version, nodeWanted), nil
+	}
+	return "", nil
 }
