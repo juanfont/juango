@@ -20,6 +20,9 @@ This project has been created with [Claude](https://claude.ai) (Anthropic's AI a
 - **Admin mode** - Time-limited elevated privileges with audit logging
 - **User impersonation** - Debug issues as another user (admin only)
 - **Admin API** - User management, stats, and audit log querying with filtering/pagination
+- **API for scripts** - `/api/v1` with API tokens, scopes, a rate limit per token, and an OpenAPI description a test keeps in step with the routes
+- **API docs page** - The application documents its own API from that description, with no documentation library
+- **Service accounts** - Identities for programs: they never sign in, are never admins, and act only through tokens an admin issues
 - **Audit logging** - Track all sensitive operations with actor/impersonator awareness
 - **Proxy-aware client addresses** - `X-Forwarded-For` is believed only from `trusted_proxies`
 - **Return after login** - `?next=` brings users back to the page they asked for, never to another site
@@ -29,6 +32,7 @@ This project has been created with [Claude](https://claude.ai) (Anthropic's AI a
 - **Background tasks** - Asynq integration for Redis-backed job queues
 - **React UI library** - Pre-built admin pages, components with shadcn/ui styling
 - **Generated CLI commands** - `make-admin`, `list-admins`, `remove-admin`, `db backup`, `db stats`
+- **Generated docs** - Each project gets its own `README.md` for people and `AGENTS.md` for coding agents
 
 ## Installation
 
@@ -77,9 +81,15 @@ myapp/
 ├── internal/
 │   ├── api/
 │   │   ├── app.go            # API routes and handlers
+│   │   ├── v1.go             # The API for scripts, under /api/v1
+│   │   ├── scopes.go         # The scopes an API token can have
+│   │   ├── openapi.go        # Serves the API's description
+│   │   ├── openapi/v1.yaml   # The API's description (OpenAPI 3.1)
 │   │   └── tasks.go          # Task-enqueueing endpoints
 │   ├── database/
 │   │   ├── db.go             # Database wrapper
+│   │   ├── api_token.go      # API token queries
+│   │   ├── service_account.go # Service account queries
 │   │   ├── README.md         # Schema & squibble migration guide
 │   │   └── sql/
 │   │       └── schema.sql    # Your tables
@@ -89,7 +99,8 @@ myapp/
 │   ├── types/
 │   │   └── config.go         # Configuration struct
 │   └── web/                  # The project's copy of the juango frame
-│       ├── admin/            # Admin mode, impersonation, admin API, health
+│       ├── admin/            # Admin mode, impersonation, admin API, service accounts, health
+│       ├── apitoken/         # API tokens, scopes, the bearer check for /api/v1
 │       ├── auth/             # OIDC sign-in and session middleware
 │       ├── clientip/         # Client address behind trusted proxies
 │       ├── database/         # SQLite, schema checks, users, audit log
@@ -109,6 +120,7 @@ myapp/
 │   └── vite.config.ts
 ├── app.go                    # Main application
 ├── justfile                  # Dev commands (dev, build, serve, worker, test)
+├── README.md                 # Setup, configuration, commands, deployment
 ├── AGENTS.md                 # Guidance for AI coding agents
 ├── go.mod                    # No juango in it
 ├── config.example.yml
@@ -313,6 +325,32 @@ healthHandler := admin.NewHealthHandler(database) // database implements admin.D
 router.HandleFunc("/api/health", healthHandler.ServeHTTP).Methods("GET")
 ```
 
+### `internal/web/apitoken`
+
+API tokens for the API under `/api/v1`: the token format, scopes, the bearer check,
+and the endpoints people manage their tokens with.
+
+```go
+import "github.com/you/myapp/internal/web/apitoken"
+
+prefix := apitoken.Prefix("jgo_")
+scopes := apitoken.Scopes{{Scope: "items:read", Description: "List your items"}}
+
+// The check in front of /api/v1. It never reads the session cookie.
+tokens := apitoken.NewAuth(prefix, "myapp", db)
+router.HandleFunc("/api/v1/items", tokens.Require("items:read", listItems)).Methods("GET")
+
+// The endpoints signed-in people create and revoke tokens with.
+handlers := apitoken.NewHandlers(prefix, scopes, db, db)
+router.HandleFunc("/api/tokens", session.RequireAuth(handlers.CreateHandler)).Methods("POST")
+```
+
+- A token is the prefix, 32 random bytes in base62 and a CRC32 checksum, so a typo
+  is refused without a database lookup. Only its SHA-256 is stored.
+- Each token may make 60 requests a minute.
+- A handler behind `Require` finds the token's owner with `auth.GetUserFromContext`
+  and the token with `apitoken.TokenFromContext`.
+
 ### `internal/web/middleware`
 
 Common HTTP middleware.
@@ -471,6 +509,10 @@ oidc:
     - profile
     - email
 
+# API tokens start with this and an underscore: jgo_...
+api:
+  token_prefix: "jgo"
+
 # Background tasks (opt-in). When enabled, the app connects to Redis and the
 # `worker` command processes queued jobs.
 tasks:
@@ -513,6 +555,21 @@ Every scaffolded project comes with these endpoints pre-wired:
 | `/api/admin/audit-logs` | GET | Admin Mode | List audit logs (with filtering/pagination) |
 | `/api/admin/audit-logs/stats` | GET | Admin Mode | Audit log statistics |
 | `/api/admin/tasks/dummy` | POST | Admin Mode | Enqueue the example background task |
+| `/api/tokens` | GET | Auth | The caller's own API tokens |
+| `/api/tokens` | POST | Auth | Create an API token (shown once) |
+| `/api/tokens/scopes` | GET | Auth | The scopes a token can have |
+| `/api/tokens/{id}` | DELETE | Auth | Revoke one of the caller's tokens |
+| `/api/admin/tokens` | GET | Admin Mode | Everyone's API tokens |
+| `/api/admin/tokens/{id}` | DELETE | Admin Mode | Revoke anyone's token |
+| `/api/admin/service-accounts` | GET | Admin Mode | List service accounts |
+| `/api/admin/service-accounts` | POST | Admin Mode | Create a service account |
+| `/api/admin/service-accounts/{id}` | DELETE | Admin Mode | Disable a service account and its tokens |
+| `/api/admin/service-accounts/{id}/tokens` | POST | Admin Mode | Issue a token for a service account |
+| `/api/v1/me` | GET | API token (`profile:read`) | Who the token acts as |
+| `/api/v1/openapi.yaml`, `/api/v1/openapi.json` | GET | None | The API's description |
+
+"Auth" is a signed-in session. Routes under `/api/v1` take an API token and never
+the session; every other route takes the session and never a token.
 
 ## Testing
 
@@ -544,7 +601,7 @@ a generated project with `just test` (or `npm test` in `frontend/`).
 
 ### Test Coverage
 
-- **API Tests**: Session management, OIDC flow (verified authenticated), protected endpoints, logout, health endpoint, `make-admin`, `?next=` after login, security headers, client address in the audit log
+- **API Tests**: Session management, OIDC flow (verified authenticated), protected endpoints, logout, health endpoint, `make-admin`, `?next=` after login, security headers, client address in the audit log, the API token lifecycle, the served API description, the service account lifecycle
 - **Browser Tests**: Real headless-Chrome login flow, asserting an authenticated session
 - **Scaffolding Tests**: Project structure, module path handling, frontend deps/imports, full build with no dependency on juango, the copied frame's own tests, frontend Vitest run, mock OIDC end-to-end
 - **Background Tasks**: Worker processes an enqueued task (against Redis)

@@ -16,8 +16,9 @@ admin API/UI, a health endpoint, and optional Redis-backed background tasks
 Use it when a user wants to start a new full-stack web app and would otherwise
 hand-roll auth, sessions, admin tooling, and frontend/backend wiring. It is *not*
 a library you bolt onto an existing app, and a generated project does not import
-it: `juango init` copies the frame (`admin`, `auth`, `clientip`, `database`,
-`frontend`, `middleware`, `tasks`, `types`) into the project's `internal/web/`,
+it: `juango init` copies the frame (`admin`, `apitoken`, `auth`, `clientip`,
+`database`, `frontend`, `middleware`, `tasks`, `types`) into the project's
+`internal/web/`,
 tests included, with imports rewritten to the project's module. The copy belongs
 to the project; nothing updates it afterwards.
 
@@ -25,7 +26,12 @@ In this repo those packages are the single source of what gets copied. `main.go`
 embeds them, with `go.mod`, `go.sum` and `LICENSE`, and `cli/frame.go` copies
 them. Keep their imports of each other in a group of their own, after the
 third-party ones: the copy only changes the import path, and a test checks the
-result is still gofmt-formatted.
+result is still gofmt-formatted. A new frame package goes in both lists: the
+`//go:embed` line in `main.go` and `framePackages` in `cli/frame.go`.
+
+The queries are not in the frame. The packages define the interfaces they need
+(`auth.UserStore`, `apitoken.Store`, `admin.ServiceAccountStore`), and the
+generated project implements them in `internal/database/`, from the templates.
 
 Current CLI version: see `cli/version.go` (`Version`).
 
@@ -106,7 +112,8 @@ go run ./cmd/acme-portal make-admin -c config.yml <email>
 <name>/
 ├── cmd/<name>/             # Entry point + Cobra CLI (serve, worker, make-admin, db, ...)
 ├── internal/
-│   ├── api/                # HTTP app: route registration + your handlers (app.go)
+│   ├── api/                # HTTP app: route registration + your handlers (app.go),
+│   │                       #   the API for scripts (v1.go, scopes.go, openapi/v1.yaml)
 │   ├── database/           # DB wrapper + sql/schema.sql (squibble-managed)
 │   ├── tasks/              # Background task definitions + handler registry
 │   ├── types/              # Config struct + viper loading
@@ -114,6 +121,8 @@ go run ./cmd/acme-portal make-admin -c config.yml <email>
 ├── frontend/               # Vite/React SPA (pages, components, contexts, lib)
 ├── app.go                  # Wires config -> DB -> API -> server
 ├── config.example.yml      # Copy to config.yml
+├── README.md               # For people: setup, configuration, commands, deployment
+├── AGENTS.md               # For coding agents: the code, and how to extend it
 └── justfile                # Project-local dev commands
 ```
 
@@ -123,6 +132,10 @@ go run ./cmd/acme-portal make-admin -c config.yml <email>
   `// Add your application-specific routes here` inside `registerRoutes()`.
   Wrap handlers with `a.sessionMiddleware.RequireAuth(...)` (and optionally
   `RequireAdmin`/`RequireAdminMode`) as the existing routes do.
+- **Endpoints for scripts** — `internal/api/v1.go`, in `v1Routes`, each with the
+  scope it requires. Declare a new scope in `internal/api/scopes.go` and describe
+  the endpoint in `internal/api/openapi/v1.yaml`. `internal/api/openapi_test.go`
+  fails until the three agree. These routes take API tokens, never the session.
 - **Background tasks** — define the task type + handler (see
   `internal/tasks/dummy.go` as the template), then register it in
   `internal/tasks/registry.go` at `// Add your application-specific task handlers here`.
@@ -160,6 +173,15 @@ for manual testing.
   calls `Delete`. Turning admin mode off keeps the ID: the page does it as it unloads,
   and the next page still sends the old cookie. Never log out by removing values and saving. The store is
   `github.com/juanfont/sqlitestore`, the one piece a generated project imports.
+- **Two ways in, one per route.** The frontend's routes take the session; routes
+  under `/api/v1` take an API token through `apitoken.Auth.Require` and never read
+  the session, so a token never acts in admin mode. Token prefix:
+  `api.token_prefix` in the config, `jgo` by default.
+- **Service accounts are users that are not people.** `IsServiceAccount` users
+  never sign in, are never admins, can't be impersonated, and are left out of the
+  queries that list or count users.
+- **Deactivated users have no access.** The session middleware, sign-in and the
+  token check all refuse them, and end the session they have.
 - **Client addresses come from `clientip`.** `X-Forwarded-For` is believed only
   from `trusted_proxies` (default loopback). Read the address with
   `clientip.FromRequest(r)`, never from the header.

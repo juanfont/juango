@@ -390,6 +390,7 @@ func TestScaffoldingProjectStructure(t *testing.T) {
 		".goreleaser.yml",
 		"justfile",
 		"AGENTS.md",
+		"README.md",
 		"cmd/myproject/myproject.go",
 		"cmd/myproject/cli/root.go",
 		"cmd/myproject/cli/serve.go",

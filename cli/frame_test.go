@@ -179,3 +179,34 @@ func TestGeneratedDockerfileUsesGoModsGoVersion(t *testing.T) {
 		t.Errorf("the Dockerfile does not build from %q", want)
 	}
 }
+
+// A generated project explains itself: a README for people and an AGENTS.md for
+// coding agents, both written for that project.
+func TestGeneratedProjectHasItsOwnDocs(t *testing.T) {
+	dir := t.TempDir()
+	if _, err := generateProject(dir, newTemplateData("acme-portal", "git.example.com/team/acme-portal", "Acme's internal portal", 9000)); err != nil {
+		t.Fatal(err)
+	}
+
+	for name, want := range map[string][]string{
+		"README.md": {"# AcmePortal", "Acme's internal portal", "http://localhost:9000/api/oidc/callback", "ACME_PORTAL_OIDC_CLIENT_SECRET", "api.token_prefix"},
+		"AGENTS.md": {"**acme-portal**", "git.example.com/team/acme-portal", "internal/web", "v1Routes"},
+	} {
+		content, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			t.Errorf("%s was not generated: %v", name, err)
+			continue
+		}
+		for _, text := range want {
+			if !bytes.Contains(content, []byte(text)) {
+				t.Errorf("%s does not mention %q", name, text)
+			}
+		}
+		// Nothing of the template is left in what a person reads.
+		for _, leftover := range []string{"{{", "}}", "<no value>"} {
+			if bytes.Contains(content, []byte(leftover)) {
+				t.Errorf("%s still holds %q", name, leftover)
+			}
+		}
+	}
+}

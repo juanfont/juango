@@ -9,8 +9,13 @@ Module path: `{{.ModulePath}}`
 
 A web app with batteries included from juango: OIDC authentication, cookie
 sessions (SQLite-backed), admin mode with audit logging, user impersonation, an
-admin API/UI, a health endpoint, and optional Redis-backed background tasks.
-Your job is to build features on top of this foundation.
+admin API/UI, an API for scripts under `/api/v1` with API tokens, scopes and an
+OpenAPI description, service accounts, a health endpoint, and optional
+Redis-backed background tasks. Your job is to build features on top of this
+foundation.
+
+`README.md` is the guide for people: setup, configuration, commands and
+deployment. This file is the guide to the code.
 
 ## Prerequisites
 
@@ -59,6 +64,9 @@ Admin CLI helpers: `make-admin <email>`, `list-admins`, `remove-admin <email>`
 ├── cmd/{{.ProjectName}}/   # Entry point + CLI commands (serve, worker, admin, db)
 ├── internal/
 │   ├── api/                # HTTP app: route registration + your handlers (app.go)
+│   │   ├── v1.go           #   the API for scripts, under /api/v1
+│   │   ├── scopes.go       #   the scopes an API token can have
+│   │   └── openapi/v1.yaml #   the API's description, checked against v1.go by a test
 │   ├── database/           # DB wrapper + sql/schema.sql (squibble-managed)
 │   ├── tasks/              # Background task definitions + handler registry
 │   ├── types/              # Config struct + loading
@@ -71,10 +79,12 @@ Admin CLI helpers: `make-admin <email>`, `list-admins`, `remove-admin <email>`
 
 ## Where to add things
 
-- **API routes** — `internal/api/app.go`, at the comment
+- **Routes for the frontend** — `internal/api/app.go`, at the comment
   `Add your application-specific routes here` inside `registerRoutes()`. Wrap
   handlers with `a.sessionMiddleware.RequireAuth(...)` (optionally
   `RequireAdmin` / `RequireAdminMode`) like the existing routes.
+- **Endpoints for scripts** — `internal/api/v1.go`, in `v1Routes`. See "Adding an
+  API endpoint under `/api/v1`" below.
 - **Background tasks** — define a task type + handler (copy
   `internal/tasks/dummy.go`), then register it in `internal/tasks/registry.go`
   at the comment `Add your application-specific task handlers here`. Enqueue from
@@ -90,20 +100,96 @@ Admin CLI helpers: `make-admin <email>`, `list-admins`, `remove-admin <email>`
 
 ## The frame in `internal/web`
 
-Sign-in, sessions, admin mode, impersonation, the audit log, client addresses and
-SPA serving live in `internal/web/` (`admin`, `auth`, `clientip`, `database`,
-`frontend`, `middleware`, `tasks`, `types`). `juango init` copied them there with
-their tests. They are this project's code: change them when the project needs it,
-and keep their tests passing. Nothing updates them, and the project does not
+Sign-in, sessions, admin mode, impersonation, the audit log, API tokens, client
+addresses and SPA serving live in `internal/web/`. `juango init` copied them there
+with their tests. They are this project's code: change them when the project needs
+it, and keep their tests passing. Nothing updates them, and the project does not
 depend on juango.
+
+| Package | What it is for | Start from |
+|---|---|---|
+| `auth` | OIDC sign-in, the session middleware, who the request's user is | `SessionMiddleware.RequireAuth`, `RequireAdmin`, `RequireAdminMode`; `GetUserFromContext`; `NewAuditLogWithContext` |
+| `admin` | Admin mode, impersonation, the users and audit log endpoints, service accounts, health | `Handlers`, `AdminAPIHandlers`, `ServiceAccountHandlers` |
+| `apitoken` | API tokens: their format, scopes, the bearer check for `/api/v1`, the token endpoints | `Auth.Require`, `TokenFromContext`, `WriteError`, `Scopes` |
+| `clientip` | The client's address behind trusted proxies | `FromRequest` |
+| `database` | Opening SQLite, schema checks, transactions | `New`, `WithTx` |
+| `middleware` | Request logging, metrics, panic recovery, frame headers, CORS | `Logging`, `Metrics`, `Recovery`, `NoFrames` |
+| `frontend` | Serving the SPA: Vite's dev server in development, embedded files in production | `Setup` |
+| `tasks` | The Asynq client and server for background tasks | `Client.Enqueue`, `Server.HandleFunc` |
+| `types` | Users, the audit log, API tokens, HTTP errors, nullable values | `User`, `AuditLog`, `NewHTTPError`, `WriteHTTPError` |
+
+The packages define the interfaces they need (`auth.UserStore`,
+`apitoken.Store`, `admin.ServiceAccountStore`, ...). `internal/database` implements
+them: the queries are this project's own, in `internal/database/*.go`.
+
+## How requests are authenticated
+
+There are two ways in, and a route takes exactly one.
+
+- **A session**, for the frontend. Wrap the handler in
+  `a.sessionMiddleware.RequireAuth(...)`, and in `RequireAdminMode(...)` for what
+  only an admin in admin mode may do.
+- **An API token**, for scripts, on routes under `/api/v1` only. List the route in
+  `v1Routes`; `registerV1Routes` wraps it in `a.tokenAuth.Require(scope, ...)`.
+  The session cookie is never read there, so a token never acts in admin mode.
+
+In both, `auth.GetUserFromContext(r.Context())` is who the request acts as. Under
+`/api/v1` that is the token's owner, a person or a service account, and
+`apitoken.TokenFromContext` is the token.
+
+## Adding an API endpoint under `/api/v1`
+
+1. Write the handler in `internal/api/`, answering with `writeV1` and, for errors,
+   `apitoken.WriteError(w, status, code, message)`.
+2. Add it to `v1Routes` in `internal/api/v1.go`, with the scope it requires.
+3. A new scope goes in `internal/api/scopes.go`, with a description people read
+   when they create a token.
+4. Describe the endpoint in `internal/api/openapi/v1.yaml`: `operationId`,
+   `summary`, a tag, `x-required-scope`, parameters and responses. The API page
+   of the frontend is drawn from this file.
+5. Run `go test ./internal/api/`. It fails until the routes, the scopes and the
+   description agree.
+
+Write to the audit log what an endpoint changes, with
+`auth.NewAuditLogWithContext`. Entries written for a request that came with a token
+name the token.
+
+## Frontend
+
+- `frontend/src/lib/api.ts` is the one place that calls the backend. Add a method
+  there, with its types in `lib/types.ts`.
+- Pages are in `frontend/src/pages/`, admin pages in `pages/admin/` behind
+  `AdminGuard`. Routes are in `App.tsx`, the sidebar in `components/Layout.tsx`.
+- `components/ui/` holds the shadcn/ui primitives. Use them before adding a
+  component library.
+- Tests sit next to what they test, as `*.test.tsx`, and run with Vitest and
+  Testing Library. Mock `getApiClient` from `lib/api`, as `pages/Tokens.test.tsx`
+  does.
+
+## Before you say it is done
+
+```bash
+go build ./cmd/... ./internal/... .
+go vet ./cmd/... ./internal/... .
+go test ./cmd/... ./internal/... .
+cd frontend && npm run build && npm test && npm run lint
+```
+
+The Go patterns name the project's own packages. `./...` would also walk into
+`frontend/node_modules`.
 
 ## Tests
 
 ```bash
-just test          # go test ./...
-# or directly:
-go test ./...
+just test                               # the Go tests
+go test ./cmd/... ./internal/... .      # the same, directly
+cd frontend && npm test                 # the frontend tests
 ```
+
+The tests under `internal/web/` came with the frame and test it. Tests of this
+project's own code go next to it: `internal/database/*_test.go` open a real SQLite
+file in a temporary directory, and `internal/api/openapi_test.go` holds the API and
+its description together.
 
 ## Gotchas
 
@@ -113,6 +199,16 @@ go test ./...
   mode on, and impersonation call the session store's `Renew`, and logout calls
   `Delete`. Do the same in new code that gives a session more rights; never log out
   by removing values and saving.
+- **`/api/v1` takes API tokens only.** Never put a session-authenticated handler
+  there, or a token-authenticated one elsewhere. A token acts as its owner, never
+  as an admin.
+- **A token is shown once.** Only its SHA-256 is stored. Never log a token, put
+  one in the audit log, or return one from any endpoint but the one that creates it.
+- **Service accounts are users, not people.** `IsServiceAccount` users never sign
+  in, are never admins and can't be impersonated. The queries that list or count
+  users leave them out; keep that in new ones.
+- **Deactivated users have no access.** The session middleware and the token check
+  both refuse them. A new way in must check `user.IsActive()` too.
 - **Client addresses come from `clientip`.** `X-Forwarded-For` is believed only
   from `trusted_proxies` in `config.yml` (default loopback). Read the address with
   `clientip.FromRequest(r)`, never from the header.

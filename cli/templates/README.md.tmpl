@@ -1,0 +1,211 @@
+# {{.ProjectNameTitle}}
+
+{{.Description}}
+
+A Go web application with a Vite/React frontend, scaffolded with
+[juango](https://github.com/juanfont/juango). It builds into one binary that
+serves the API and the frontend, and keeps its data in one SQLite file.
+
+## What is in the box
+
+- **Sign-in through OIDC** (Entra ID, Okta, Keycloak, or any other provider).
+- **Sessions** kept in SQLite, with a new ID at sign-in and ended at sign-out.
+- **Admins by hand.** Signing in makes nobody an admin; `make-admin` does.
+- **Admin mode**: an admin turns it on with a reason, for a limited time, before
+  doing anything an admin can do. It is in the audit log.
+- **Impersonation**: an admin in admin mode can see the application as another
+  user. What they do is logged under the admin's name.
+- **An audit log** of sign-ins, admin actions and API token use.
+- **An API for scripts** under `/api/v1`, with API tokens, scopes and an OpenAPI
+  description, and a page in the application that documents it.
+- **Service accounts**, for programs that need an identity of their own.
+- **Background tasks** on Redis, off by default.
+- **Metrics** for Prometheus at `/metrics`, and a health check at `/api/health`.
+
+## Requirements
+
+- Go, the version `go.mod` names or newer
+- Node.js 18 or newer, with npm
+- The `juango` CLI, for `just dev`: `go install github.com/juanfont/juango@latest`
+- [`just`](https://github.com/casey/just), optional: every recipe is one or two
+  commands you can run yourself
+- An OIDC provider to sign in with
+- Redis, only if you turn background tasks on
+
+## Getting started
+
+```bash
+cp config.example.yml config.yml
+```
+
+Then edit `config.yml`:
+
+1. **OIDC.** Set `oidc.issuer`, `oidc.client_id` and `oidc.client_secret`. At the
+   provider, register `<advertise_url>/api/oidc/callback` as a redirect URI. With
+   the defaults that is `http://localhost:{{.Port}}/api/oidc/callback`.
+2. **Session keys.** Set `session.authentication_key` and `session.encryption_key`
+   to two different values of exactly 32 bytes. `openssl rand -hex 16` prints one.
+
+Run it:
+
+```bash
+just dev        # the Go server and Vite together, with hot reload
+```
+
+Open <http://localhost:{{.Port}}> and sign in. Then make yourself an admin:
+
+```bash
+go run ./cmd/{{.ProjectName}} make-admin -c config.yml you@example.com
+```
+
+## Configuration
+
+`config.yml` is read from the path given with `-c`, or from the current directory,
+`$HOME/.{{.ProjectName}}` or `/etc/{{.ProjectName}}`. Every key can also be set in
+the environment, as `{{.ProjectNameUpper}}_` followed by the key in upper case with
+dots as underscores: `{{.ProjectNameUpper}}_OIDC_CLIENT_SECRET` sets
+`oidc.client_secret`.
+
+| Key | Default | What it does |
+|---|---|---|
+| `listen_addr` | required | Address the server listens on, as in `:{{.Port}}`. |
+| `advertise_url` | required | The URL people reach the application at. With `https` the session cookie is `Secure` and named `__Host-<cookie_name>`. |
+| `admin_mode_timeout` | `30m` | How long admin mode and an impersonation last. |
+| `trusted_proxies` | loopback | Proxies whose `X-Forwarded-For` is believed. From anyone else the header is ignored. |
+| `database.path` | required | The SQLite file. |
+| `session.cookie_name` | required | Name of the session cookie. |
+| `session.cookie_expiry` | required | How long a session lasts after it was last saved, as in `24h`. |
+| `session.authentication_key` | required | Signs the cookie. Exactly 32 bytes. |
+| `session.encryption_key` | required | Encrypts the session. Exactly 32 bytes. |
+| `oidc.issuer` | required | The provider's issuer URL. |
+| `oidc.client_id`, `oidc.client_secret` | required | This application's credentials at the provider. |
+| `oidc.scopes` | none | Scopes asked of the provider: `openid`, `profile`, `email`. |
+| `api.token_prefix` | `jgo` | What every API token starts with, before an underscore. Tokens already issued stop working when it changes. |
+| `tasks.enabled` | `false` | Turns background tasks on. Needs Redis and a running worker. |
+| `redis.addr`, `redis.password`, `redis.db` | `localhost:6379` | Redis, for background tasks. |
+| `logging.level`, `logging.format` | `info`, `text` | `format` is `text` or `json`. |
+
+## Commands
+
+With `just`:
+
+| Recipe | What it does |
+|---|---|
+| `just dev` | Runs the Go server and Vite together. |
+| `just build` | Builds the frontend, then the `{{.ProjectName}}` binary with the frontend inside it. |
+| `just serve` | Runs the server from source. |
+| `just worker` | Runs the background task worker. |
+| `just test` | Runs the Go tests. |
+| `just db-backup <path>` | Copies the database to a file, safely while the server runs. |
+| `just db-stats` | Prints how many users, admins and audit log entries there are. |
+
+The binary's own commands, each taking `-c config.yml`:
+
+| Command | What it does |
+|---|---|
+| `serve` | Runs the server. |
+| `worker` | Runs the background task worker. |
+| `make-admin <email>` | Makes someone who has signed in an admin. |
+| `list-admins` | Lists the admins. |
+| `remove-admin <email>` | Takes admin rights away. |
+| `db backup <path>`, `db stats` | As above. |
+
+## The API
+
+Scripts and other programs use the API under `/api/v1`. It takes API tokens, never
+the session cookie of a signed-in browser:
+
+```bash
+curl http://localhost:{{.Port}}/api/v1/me -H "Authorization: Bearer $API_TOKEN"
+```
+
+- **Tokens.** Anyone signed in creates their own under **API tokens** in the user
+  menu: a name, the scopes it may use and an expiry of up to a year. The token is
+  shown once. A token acts as its owner, never with admin rights, and may make 60
+  requests a minute.
+- **Scopes** limit what a token may do. Each endpoint names the one it needs.
+- **Documentation.** The **API** page of the application lists every endpoint.
+  The same description is served as OpenAPI at `/api/v1/openapi.yaml` and
+  `/api/v1/openapi.json`, for API clients and client generators.
+- **Service accounts** are for programs that should not act as a person: a CI job,
+  an integration. An admin in admin mode creates one under **Service Accounts**
+  and issues its tokens. A service account can't sign in, is never an admin, and
+  stops working the moment it is disabled.
+
+### Adding an endpoint
+
+1. Write the handler in `internal/api/`. `auth.GetUserFromContext` gives the
+   token's owner.
+2. Add it to `v1Routes` in `internal/api/v1.go`, with the scope it requires.
+3. If it needs a new scope, declare it in `internal/api/scopes.go`.
+4. Describe it in `internal/api/openapi/v1.yaml`, with the same scope as
+   `x-required-scope`.
+
+`go test ./internal/api/` fails until the routes, the scopes and the description
+agree.
+
+## Layout
+
+```
+cmd/{{.ProjectName}}/      The binary: serve, worker, make-admin, db ...
+app.go                     Wires config, database, API and frontend together
+internal/
+  api/                     Routes and handlers. Yours go here.
+    v1.go                    The API under /api/v1
+    scopes.go                The scopes an API token can have
+    openapi/v1.yaml          The API's description
+  database/                Queries, and sql/schema.sql
+  tasks/                   Background tasks
+  types/                   Configuration
+  web/                     Sign-in, sessions, admin mode, API tokens ... (see below)
+frontend/                  The Vite/React application
+config.example.yml         Copy to config.yml
+```
+
+### `internal/web`
+
+`internal/web` holds the code every juango application starts with: sign-in,
+sessions, admin mode, impersonation, the audit log, API tokens and so on. `juango
+init` copied it here, with its tests. It belongs to this project: change it when
+the project needs it. Nothing updates it, and nothing here depends on juango.
+
+## Tests
+
+```bash
+go test ./cmd/... ./internal/... .     # the Go tests, the copied ones included
+cd frontend && npm test                # the frontend tests
+cd frontend && npm run lint
+```
+
+## The database
+
+The data is one SQLite file, `database.path`. The schema is
+`internal/database/sql/schema.sql`, and the server refuses to start when the file
+and the schema disagree. [`internal/database/README.md`](internal/database/README.md)
+says how to change the schema, before and after there is data worth keeping.
+
+Back it up with `{{.ProjectName}} db backup <path>`, which is safe while the
+server runs.
+
+## Building and deploying
+
+```bash
+just build
+./{{.ProjectName}} serve -c config.yml
+```
+
+The binary holds the frontend. It needs only `config.yml` and a place to write the
+database.
+
+With Docker, `docker compose up --build` builds the image from the `Dockerfile` and
+runs the server, a worker and Redis.
+
+In production:
+
+- Serve it over HTTPS, behind a reverse proxy, and set `advertise_url` to the
+  `https://` address people use. The session cookie is then `Secure`.
+- Set `trusted_proxies` to the proxy's addresses, so the audit log records the
+  client's address and not the proxy's.
+- Keep `/metrics` away from the public: it needs no sign-in.
+- Give `config.yml` to the application's user alone. It holds the session keys and
+  the OIDC secret.

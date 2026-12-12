@@ -22,9 +22,10 @@ serve:
 worker:
     go run ./cmd/{{.ProjectName}} worker
 
-# Run tests
+# Run the Go tests. The patterns name the project's own packages: ./... would
+# also walk into frontend/node_modules.
 test:
-    go test ./...
+    go test ./cmd/... ./internal/... .
 
 # Back up the SQLite database
 db-backup path:

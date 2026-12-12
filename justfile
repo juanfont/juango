@@ -54,7 +54,7 @@ dev-test: build dev-test-clean
     echo "=== Starting mock OIDC server ==="
     MOCKOIDC_ADDR=127.0.0.1 MOCKOIDC_PORT={{mockoidc_port}} \
     MOCKOIDC_CLIENT_ID=dev-client MOCKOIDC_CLIENT_SECRET=dev-secret \
-    MOCKOIDC_USERS='[{"email":"dev@test.local","preferred_username":"dev","name":"Dev User"}]' \
+    MOCKOIDC_USERS='[{"Subject":"dev-user","Email":"dev@test.local","EmailVerified":true,"PreferredUsername":"dev"}]' \
     ./juango mockoidc & echo $! > {{mockoidc_pidfile}}
     sleep 1
     echo ""
