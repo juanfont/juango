@@ -1,5 +1,7 @@
-# Binaries
-{{.ProjectName}}
+# Binaries. The leading slash keeps this to the binary in the project's root:
+# without it the name also matches cmd/{{.ProjectName}}/, and git ignores the
+# project's entry point.
+/{{.ProjectName}}
 *.exe
 *.exe~
 *.dll
@@ -14,6 +16,10 @@
 
 # Dependency directories
 vendor/
+frontend/node_modules/
+
+# The built frontend, which the binary embeds
+frontend/dist/
 
 # Go workspace file
 go.work

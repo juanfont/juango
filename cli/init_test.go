@@ -6,6 +6,7 @@ import (
 	"go/token"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -306,5 +307,52 @@ func TestGeneratedSchemaDeclaresTheStoresSessionsTable(t *testing.T) {
 	}
 	if want := strings.TrimSpace(sqlitestore.Schema("sessions")); !strings.Contains(string(schema), want) {
 		t.Errorf("schema.sql does not contain the store's schema:\n%s", want)
+	}
+}
+
+// Everything init generates is the project's source, so git must see all of it. An
+// entry in .gitignore that named the binary also matched cmd/<name>/, and hid the
+// project's entry point and commands from git.
+func TestGitIgnoresNothingThatIsGenerated(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not installed")
+	}
+
+	for _, projectName := range []string{"myapp", "acme-portal"} {
+		t.Run(projectName, func(t *testing.T) {
+			dir := t.TempDir()
+			if _, err := generateProject(dir, newTemplateData(projectName, "git.example.com/team/"+projectName, "", 8080)); err != nil {
+				t.Fatal(err)
+			}
+
+			git := func(args ...string) string {
+				cmd := exec.Command("git", args...)
+				cmd.Dir = dir
+				out, err := cmd.CombinedOutput()
+				if err != nil {
+					t.Fatalf("git %s: %v\n%s", strings.Join(args, " "), err, out)
+				}
+				return string(out)
+			}
+			git("init", "--quiet")
+
+			if ignored := git("ls-files", "--others", "--ignored", "--exclude-standard"); ignored != "" {
+				t.Errorf("git ignores generated files:\n%s", ignored)
+			}
+
+			// What the project builds and writes when it runs stays out of git.
+			for _, name := range []string{projectName, "config.yml", projectName + ".db", "frontend/node_modules/x/index.js", "frontend/dist/index.html"} {
+				path := filepath.Join(dir, filepath.FromSlash(name))
+				if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, []byte("x"), 0644); err != nil {
+					t.Fatal(err)
+				}
+				if out := git("status", "--porcelain", "--untracked-files=all", "--", name); out != "" {
+					t.Errorf("git does not ignore %s:\n%s", name, out)
+				}
+			}
+		})
 	}
 }
