@@ -216,3 +216,24 @@ func TestExpiredImpersonationStatusRenewsTheSession(t *testing.T) {
 		t.Fatalf("user_id = %v, want the admin back", got)
 	}
 }
+
+// A deactivated user has no access to lend: nobody can act as them.
+func TestDeactivatedUserCannotBeImpersonated(t *testing.T) {
+	f := newFixture(t)
+	f.call(f.h.AdminModeEnableHandler, f.admin, `{"reason":"looking into a report"}`)
+	f.target.DeletedAt = types.NewNullTime(time.Now())
+
+	r := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(
+		`{"target_user_id":"`+f.target.ID.String()+`","reason":"reproducing a bug"}`))
+	r.AddCookie(f.cookie)
+	r = r.WithContext(context.WithValue(r.Context(), auth.ContextKeyUser, f.admin))
+	w := httptest.NewRecorder()
+	f.h.ImpersonationStartHandler(w, r)
+
+	if w.Code != http.StatusForbidden {
+		t.Errorf("status = %d, want 403: %s", w.Code, w.Body)
+	}
+	if got := f.open(f.cookie).Values["user_id"]; got != f.admin.ID.String() {
+		t.Errorf("user_id = %v, want the admin still", got)
+	}
+}

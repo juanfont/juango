@@ -213,3 +213,36 @@ func TestUnreadableSessionIsEnded(t *testing.T) {
 		t.Error("the unreadable session is still there")
 	}
 }
+
+// Deactivating a user takes their access away: the session they already have stops
+// working and is ended, and they can't start another.
+func TestDeactivatedUserIsSignedOutAndCannotSignIn(t *testing.T) {
+	store := newTestStore(t)
+	gone := &types.User{ID: uuid.New(), Email: "gone@test.local", DeletedAt: types.NewNullTime(time.Now())}
+	users := &stubUserStore{users: map[uuid.UUID]*types.User{gone.ID: gone}}
+	m := NewSessionMiddleware(store, testCookieName, users, nil, 30*time.Minute)
+
+	cookie := seedSession(t, store, map[any]any{"logged": true, "user_id": gone.ID.String()})
+	rec := httptest.NewRecorder()
+	_, err := m.AuthenticateWithWriter(rec, requestWith(http.MethodGet, "/api/whatever", cookie))
+
+	var httpErr types.HTTPError
+	if !errors.As(err, &httpErr) || httpErr.Code != http.StatusUnauthorized {
+		t.Fatalf("err = %v, want a 401", err)
+	}
+	if again := open(t, store, cookie); !again.IsNew {
+		t.Error("the deactivated user's session is still there")
+	}
+
+	h := NewOIDCHandlers(nil, store, testCookieName, users, nil)
+	r := httptest.NewRequest(http.MethodGet, "/oidc/callback", nil)
+	w := httptest.NewRecorder()
+	session, _ := store.Get(r, testCookieName)
+	_, err = h.signIn(w, r, session, gone)
+	if !errors.As(err, &httpErr) || httpErr.Code != http.StatusForbidden {
+		t.Fatalf("signing in: err = %v, want a 403", err)
+	}
+	if len(w.Result().Cookies()) != 0 {
+		t.Error("signing in as a deactivated user set a cookie")
+	}
+}

@@ -3,6 +3,7 @@ package admin
 import (
 	"encoding/json"
 	"net/http"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/gorilla/mux"
@@ -181,7 +182,7 @@ func (h *AdminAPIHandlers) UpdateUserHandler(w http.ResponseWriter, r *http.Requ
 			changes["active"] = map[string]interface{}{"from": false, "to": true}
 		} else if !*req.Active && isActive {
 			// Deactivate
-			user.DeletedAt.Valid = true
+			user.DeletedAt = types.NewNullTime(time.Now())
 			changes["active"] = map[string]interface{}{"from": true, "to": false}
 		}
 	}

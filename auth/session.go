@@ -136,7 +136,26 @@ func (m *SessionMiddleware) AuthenticateWithWriter(w http.ResponseWriter, r *htt
 		return nil, types.NewHTTPError(http.StatusUnauthorized, "User not found", err)
 	}
 
+	// Taking someone's access away ends the session they already have.
+	if err := mayHaveSession(user); err != nil {
+		if w != nil {
+			if err := m.sessionStore.Delete(r, w, session); err != nil {
+				log.Error().Err(err).Msg("Failed to end the session of a user who may not have one")
+			}
+		}
+		return nil, types.NewHTTPError(http.StatusUnauthorized, "Account is deactivated", err)
+	}
+
 	return user, nil
+}
+
+// mayHaveSession says whether user may be signed in at all. A deactivated user may
+// not: neither start a session nor keep one.
+func mayHaveSession(user *types.User) error {
+	if !user.IsActive() {
+		return types.NewHTTPError(http.StatusForbidden, "This account is deactivated", nil)
+	}
+	return nil
 }
 
 // RequireAuth returns middleware that requires authentication.

@@ -248,6 +248,12 @@ func (h *Handlers) ImpersonationStartHandler(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
+	// A deactivated user has no access to lend.
+	if !targetUser.IsActive() {
+		types.WriteHTTPError(w, types.NewHTTPError(http.StatusForbidden, "Cannot impersonate a deactivated user", nil))
+		return
+	}
+
 	originalAdminID := adminUser.ID
 
 	impersonationState := types.ImpersonationState{

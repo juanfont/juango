@@ -391,6 +391,12 @@ func (h *OIDCHandlers) CallbackHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if err := mayHaveSession(user); err != nil {
+		log.Warn().Str("user_id", user.ID.String()).Msg("Sign-in refused: the account may not have a session")
+		types.WriteHTTPError(w, err)
+		return
+	}
+
 	if err := h.userStore.UpdateLastLogin(ctx, user.ID); err != nil {
 		types.WriteHTTPError(w, err)
 		return
@@ -427,6 +433,10 @@ func (h *OIDCHandlers) CallbackHandler(w http.ResponseWriter, r *http.Request) {
 // asked of them. The session keeps nothing from before the login and gets a new ID:
 // a cookie planted in the browser beforehand opens nothing afterwards.
 func (h *OIDCHandlers) signIn(w http.ResponseWriter, r *http.Request, session *sessions.Session, user *types.User) (string, error) {
+	if err := mayHaveSession(user); err != nil {
+		return "", err
+	}
+
 	next := takeNext(session)
 
 	clear(session.Values)
@@ -542,6 +552,18 @@ func (h *OIDCHandlers) SessionCheckHandler(w http.ResponseWriter, r *http.Reques
 		json.NewEncoder(w).Encode(&types.SessionResponse{
 			Authenticated: false,
 			Reason:        "user_not_found",
+		})
+		return
+	}
+
+	if mayHaveSession(user) != nil {
+		h.endSession(w, r, session)
+
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusUnauthorized)
+		json.NewEncoder(w).Encode(&types.SessionResponse{
+			Authenticated: false,
+			Reason:        "account_deactivated",
 		})
 		return
 	}
