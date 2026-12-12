@@ -21,6 +21,8 @@ import type {
   ApiTokenScope,
   CreateApiTokenRequest,
   CreateApiTokenResponse,
+  ServiceAccount,
+  CreateServiceAccountRequest,
 } from "./types"
 import type { OpenApiDocument } from "./openapi"
 
@@ -197,6 +199,29 @@ export class ApiClient {
 
   async adminRevokeApiToken(id: string): Promise<void> {
     return this.request<void>(`/admin/tokens/${id}`, { method: "DELETE" })
+  }
+
+  // Admin: service accounts
+  async getServiceAccounts(): Promise<ServiceAccount[]> {
+    return this.request<ServiceAccount[]>("/admin/service-accounts")
+  }
+
+  async createServiceAccount(data: CreateServiceAccountRequest): Promise<ServiceAccount> {
+    return this.request<ServiceAccount>("/admin/service-accounts", {
+      method: "POST",
+      body: JSON.stringify(data),
+    })
+  }
+
+  async disableServiceAccount(id: string): Promise<void> {
+    return this.request<void>(`/admin/service-accounts/${id}`, { method: "DELETE" })
+  }
+
+  async createServiceAccountToken(id: string, data: CreateApiTokenRequest): Promise<CreateApiTokenResponse> {
+    return this.request<CreateApiTokenResponse>(`/admin/service-accounts/${id}/tokens`, {
+      method: "POST",
+      body: JSON.stringify(data),
+    })
   }
 
   // The description of the API under /api/v1, as OpenAPI

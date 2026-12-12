@@ -144,7 +144,9 @@ func (h *AdminAPIHandlers) UpdateUserHandler(w http.ResponseWriter, r *http.Requ
 	}
 
 	user, err := h.userStore.GetUserByID(ctx, userID)
-	if err != nil {
+	// This endpoint is for people. A service account is never an admin, and is
+	// disabled through its own endpoint.
+	if err != nil || user.IsServiceAccount {
 		types.WriteHTTPError(w, types.NewHTTPError(http.StatusNotFound, "User not found", err))
 		return
 	}

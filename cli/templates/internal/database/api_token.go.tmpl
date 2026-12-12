@@ -76,7 +76,8 @@ func (d *Database) ListAllAPITokens(ctx context.Context) ([]juangotypes.APIToken
 	err := d.DB().SelectContext(ctx, &tokens, `
 		SELECT t.id, t.user_id, t.name, t.token_hash, t.token_hint, t.scopes, t.expires_at,
 		       t.last_used_at, t.last_used_ip, t.created_at, t.revoked_at,
-		       u.email AS user_email, COALESCE(NULLIF(u.display_name, ''), u.name) AS user_name
+		       u.email AS user_email, COALESCE(NULLIF(u.display_name, ''), u.name) AS user_name,
+		       u.is_service_account AS user_is_service_account
 		FROM api_tokens t
 		JOIN users u ON u.id = t.user_id
 		ORDER BY t.created_at DESC`)

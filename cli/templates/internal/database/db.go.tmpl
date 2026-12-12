@@ -116,19 +116,20 @@ func (d *Database) PingContext(ctx context.Context) error {
 
 // --- AdminUserStore implementation ---
 
-// GetAllUsers returns all users, optionally filtered by search string.
+// GetAllUsers returns all users, optionally filtered by search string. Users are
+// people here and in the counts below: service accounts have their own list.
 func (d *Database) GetAllUsers(ctx context.Context, search string) ([]juangotypes.User, error) {
 	var users []juangotypes.User
 	if search != "" {
 		pattern := "%" + search + "%"
 		err := d.DB().SelectContext(ctx, &users,
-			"SELECT * FROM users WHERE (email LIKE ? OR name LIKE ? OR display_name LIKE ?) ORDER BY created_at DESC",
+			"SELECT * FROM users WHERE is_service_account = 0 AND (email LIKE ? OR name LIKE ? OR display_name LIKE ?) ORDER BY created_at DESC",
 			pattern, pattern, pattern)
 		if err != nil {
 			return nil, err
 		}
 	} else {
-		err := d.DB().SelectContext(ctx, &users, "SELECT * FROM users ORDER BY created_at DESC")
+		err := d.DB().SelectContext(ctx, &users, "SELECT * FROM users WHERE is_service_account = 0 ORDER BY created_at DESC")
 		if err != nil {
 			return nil, err
 		}
@@ -136,10 +137,11 @@ func (d *Database) GetAllUsers(ctx context.Context, search string) ([]juangotype
 	return users, nil
 }
 
-// GetUserByEmail retrieves a user by email address.
+// GetUserByEmail retrieves a person by email address. It never finds a service
+// account, so the commands that take an email, make-admin among them, can't reach one.
 func (d *Database) GetUserByEmail(ctx context.Context, email string) (*juangotypes.User, error) {
 	var user juangotypes.User
-	err := d.DB().GetContext(ctx, &user, "SELECT * FROM users WHERE email = ?", email)
+	err := d.DB().GetContext(ctx, &user, "SELECT * FROM users WHERE email = ? AND is_service_account = 0", email)
 	if err != nil {
 		return nil, err
 	}
@@ -161,7 +163,7 @@ func (d *Database) UpdateUser(ctx context.Context, user *juangotypes.User) error
 // CountUsers returns the total number of users.
 func (d *Database) CountUsers(ctx context.Context) (int, error) {
 	var count int
-	err := d.DB().GetContext(ctx, &count, "SELECT COUNT(*) FROM users")
+	err := d.DB().GetContext(ctx, &count, "SELECT COUNT(*) FROM users WHERE is_service_account = 0")
 	return count, err
 }
 
@@ -184,7 +186,7 @@ func (d *Database) CountActiveUsers(ctx context.Context, since string) (int, err
 func (d *Database) CountNewUsers(ctx context.Context, since string) (int, error) {
 	var count int
 	err := d.DB().GetContext(ctx, &count,
-		"SELECT COUNT(*) FROM users WHERE created_at >= datetime('now', ?)", since)
+		"SELECT COUNT(*) FROM users WHERE created_at >= datetime('now', ?) AND is_service_account = 0", since)
 	return count, err
 }
 

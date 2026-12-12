@@ -34,6 +34,7 @@ type App struct {
 	healthHandler     *admin.HealthHandler
 	tokenAuth         *apitoken.Auth
 	tokenHandlers     *apitoken.Handlers
+	serviceAccounts   *admin.ServiceAccountHandlers
 	taskClient        *tasks.Client
 
 	logger zerolog.Logger
@@ -138,6 +139,10 @@ func NewApp(ctx context.Context, config *types.Config, database *database.Databa
 	app.tokenAuth = apitoken.NewAuth(tokenPrefix, "{{.ProjectName}}", database)
 	app.tokenHandlers = apitoken.NewHandlers(tokenPrefix, apiScopes, database, database)
 
+	// Setup service accounts: users that stand for programs and act through API
+	// tokens only
+	app.serviceAccounts = admin.NewServiceAccountHandlers(database, database)
+
 	// Register routes
 	app.registerRoutes()
 
@@ -210,6 +215,20 @@ func (a *App) registerRoutes() {
 	a.router.HandleFunc("/api/admin/tokens/{id}",
 		a.sessionMiddleware.RequireAuth(
 			a.sessionMiddleware.RequireAdminMode(a.tokenHandlers.AdminRevokeHandler))).Methods("DELETE")
+
+	// Service account routes: admins create them, issue their tokens and disable them
+	a.router.HandleFunc("/api/admin/service-accounts",
+		a.sessionMiddleware.RequireAuth(
+			a.sessionMiddleware.RequireAdminMode(a.serviceAccounts.ListHandler))).Methods("GET")
+	a.router.HandleFunc("/api/admin/service-accounts",
+		a.sessionMiddleware.RequireAuth(
+			a.sessionMiddleware.RequireAdminMode(a.serviceAccounts.CreateHandler))).Methods("POST")
+	a.router.HandleFunc("/api/admin/service-accounts/{id}",
+		a.sessionMiddleware.RequireAuth(
+			a.sessionMiddleware.RequireAdminMode(a.serviceAccounts.DisableHandler))).Methods("DELETE")
+	a.router.HandleFunc("/api/admin/service-accounts/{id}/tokens",
+		a.sessionMiddleware.RequireAuth(
+			a.sessionMiddleware.RequireAdminMode(a.tokenHandlers.ServiceAccountCreateHandler))).Methods("POST")
 
 	// The API for scripts, under /api/v1: API tokens only
 	a.registerV1Routes()

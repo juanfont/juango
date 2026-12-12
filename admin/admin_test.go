@@ -178,10 +178,16 @@ func TestChangesOfRightsRenewTheSession(t *testing.T) {
 		t.Fatalf("user_id = %v, want the admin back", got)
 	}
 
+	// Turning admin mode off only takes rights away, and the page does it as it
+	// unloads. The session keeps its ID: the page that loads next still holds the old
+	// cookie, and must not find itself signed out.
 	sent = f.call(f.h.AdminModeDisableHandler, f.admin, "")
-	f.mustBeRenewed(sent, "disabling admin mode")
-	if _, on := f.open(f.cookie).Values["admin_mode"]; on {
-		t.Fatal("admin mode is still on in the renewed session")
+	old := f.open(sent)
+	if old.IsNew || old.Values["user_id"] != f.admin.ID.String() {
+		t.Fatalf("after disabling admin mode the earlier cookie opens %v, want the admin's session still", old.Values)
+	}
+	if _, on := old.Values["admin_mode"]; on {
+		t.Fatal("admin mode is still on")
 	}
 }
 
@@ -235,5 +241,23 @@ func TestDeactivatedUserCannotBeImpersonated(t *testing.T) {
 	}
 	if got := f.open(f.cookie).Values["user_id"]; got != f.admin.ID.String() {
 		t.Errorf("user_id = %v, want the admin still", got)
+	}
+}
+
+// A service account has no session to step into.
+func TestServiceAccountCannotBeImpersonated(t *testing.T) {
+	f := newFixture(t)
+	f.call(f.h.AdminModeEnableHandler, f.admin, `{"reason":"looking into a report"}`)
+	f.target.IsServiceAccount = true
+
+	r := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(
+		`{"target_user_id":"`+f.target.ID.String()+`","reason":"reproducing a bug"}`))
+	r.AddCookie(f.cookie)
+	r = r.WithContext(context.WithValue(r.Context(), auth.ContextKeyUser, f.admin))
+	w := httptest.NewRecorder()
+	f.h.ImpersonationStartHandler(w, r)
+
+	if w.Code != http.StatusForbidden {
+		t.Errorf("status = %d, want 403: %s", w.Code, w.Body)
 	}
 }

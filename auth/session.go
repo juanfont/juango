@@ -119,6 +119,12 @@ func (m *SessionMiddleware) AuthenticateWithWriter(w http.ResponseWriter, r *htt
 
 			return nil, types.NewHTTPError(http.StatusUnauthorized, "Impersonation session expired", nil)
 		}
+
+		// The impersonation is the admin's access, lent: it ends when the admin's does.
+		if err := impersonatorMay(r.Context(), m.userStore, impState); err != nil {
+			m.end(w, r, session)
+			return nil, types.NewHTTPError(http.StatusUnauthorized, "Impersonation ended", err)
+		}
 	}
 
 	userIDStr, ok := session.Values["user_id"].(string)
@@ -138,22 +144,49 @@ func (m *SessionMiddleware) AuthenticateWithWriter(w http.ResponseWriter, r *htt
 
 	// Taking someone's access away ends the session they already have.
 	if err := mayHaveSession(user); err != nil {
-		if w != nil {
-			if err := m.sessionStore.Delete(r, w, session); err != nil {
-				log.Error().Err(err).Msg("Failed to end the session of a user who may not have one")
-			}
-		}
+		m.end(w, r, session)
 		return nil, types.NewHTTPError(http.StatusUnauthorized, "Account is deactivated", err)
 	}
 
 	return user, nil
 }
 
-// mayHaveSession says whether user may be signed in at all. A deactivated user may
-// not: neither start a session nor keep one.
+// end ends a session whose user may not have one. Without a writer it can't be ended,
+// and is only refused.
+func (m *SessionMiddleware) end(w http.ResponseWriter, r *http.Request, session *sessions.Session) {
+	if w == nil {
+		return
+	}
+	if err := m.sessionStore.Delete(r, w, session); err != nil {
+		log.Error().Err(err).Msg("Failed to end the session of a user who may not have one")
+	}
+}
+
+// impersonatorMay says whether the admin behind an impersonation may still
+// impersonate: they are there, may have a session of their own, and are an admin.
+func impersonatorMay(ctx context.Context, users UserStore, state types.ImpersonationState) error {
+	admin, err := users.GetUserByID(ctx, state.OriginalAdminID)
+	if err != nil {
+		return err
+	}
+	if err := mayHaveSession(admin); err != nil {
+		return err
+	}
+	if !admin.IsAdmin {
+		return types.NewHTTPError(http.StatusForbidden, "The impersonating user is no longer an admin", nil)
+	}
+	return nil
+}
+
+// mayHaveSession says whether user may be signed in at all: neither start a session
+// nor keep one. A deactivated user may not, and neither may a service account, which
+// acts through API tokens only.
 func mayHaveSession(user *types.User) error {
 	if !user.IsActive() {
 		return types.NewHTTPError(http.StatusForbidden, "This account is deactivated", nil)
+	}
+	if user.IsServiceAccount {
+		return types.NewHTTPError(http.StatusForbidden, "Service accounts can't sign in", nil)
 	}
 	return nil
 }

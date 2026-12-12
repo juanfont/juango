@@ -556,7 +556,12 @@ func (h *OIDCHandlers) SessionCheckHandler(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	if mayHaveSession(user) != nil {
+	impState, impersonating := session.Values["impersonation_state"].(types.ImpersonationState)
+	impersonating = impersonating && impState.Enabled
+
+	// Neither a user who may not have a session, nor an impersonation whose admin
+	// lost their access, is a session.
+	if mayHaveSession(user) != nil || (impersonating && impersonatorMay(r.Context(), h.userStore, impState) != nil) {
 		h.endSession(w, r, session)
 
 		w.Header().Set("Content-Type", "application/json")

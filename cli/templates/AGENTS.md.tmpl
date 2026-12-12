@@ -109,10 +109,10 @@ go test ./...
 
 - **Signing in makes nobody an admin.** Make the first admin by hand, after their
   first sign-in: `make-admin <email>`. `serve` logs a warning while there is none.
-- **Sessions change ID when their rights change.** Login, admin mode and
-  impersonation call the session store's `Renew`, and logout calls `Delete`. Do the
-  same in new code that changes what a session may do; never log out by removing
-  values and saving.
+- **Sessions change ID when they gain rights or change hands.** Login, turning admin
+  mode on, and impersonation call the session store's `Renew`, and logout calls
+  `Delete`. Do the same in new code that gives a session more rights; never log out
+  by removing values and saving.
 - **Client addresses come from `clientip`.** `X-Forwarded-For` is believed only
   from `trusted_proxies` in `config.yml` (default loopback). Read the address with
   `clientip.FromRequest(r)`, never from the header.

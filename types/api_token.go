@@ -32,8 +32,9 @@ func (t *APIToken) IsUsable(now time.Time) bool {
 // APITokenWithOwner is a token with the user it belongs to, for the admin's list.
 type APITokenWithOwner struct {
 	APIToken
-	UserEmail string `db:"user_email"`
-	UserName  string `db:"user_name"`
+	UserEmail            string `db:"user_email"`
+	UserName             string `db:"user_name"`
+	UserIsServiceAccount bool   `db:"user_is_service_account"`
 }
 
 type apiTokenContextKey struct{}

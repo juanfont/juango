@@ -27,6 +27,7 @@ const (
 // ManageStore is what the token endpoints need from the database. It answers with
 // ErrNotFound for a token that isn't there and ErrAlreadyRevoked for one revoked twice.
 type ManageStore interface {
+	GetUserByID(ctx context.Context, id uuid.UUID) (*types.User, error)
 	CreateAPIToken(ctx context.Context, tok *types.APIToken) (*types.APIToken, error)
 	GetAPITokenByID(ctx context.Context, id uuid.UUID) (*types.APIToken, error)
 	ListAPITokensByUser(ctx context.Context, userID uuid.UUID) ([]types.APIToken, error)
@@ -80,9 +81,10 @@ type CreateResponse struct {
 // AdminTokenResponse is a token with its owner, for the admin's list.
 type AdminTokenResponse struct {
 	TokenResponse
-	UserID    uuid.UUID `json:"user_id"`
-	UserEmail string    `json:"user_email"`
-	UserName  string    `json:"user_name"`
+	UserID               uuid.UUID `json:"user_id"`
+	UserEmail            string    `json:"user_email"`
+	UserName             string    `json:"user_name"`
+	UserIsServiceAccount bool      `json:"user_is_service_account"`
 }
 
 func toResponse(t *types.APIToken, now time.Time) TokenResponse {
@@ -161,6 +163,36 @@ func (h *Handlers) CreateHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	h.create(w, r, user, req)
+}
+
+// ServiceAccountCreateHandler handles POST /api/admin/service-accounts/{id}/tokens: a
+// new token for a service account, issued by an admin. A service account never signs
+// in, so it can't make its own.
+//
+// It is only for service accounts. An admin can't mint a token that acts as a person.
+func (h *Handlers) ServiceAccountCreateHandler(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(mux.Vars(r)["id"])
+	if err != nil {
+		fail(w, http.StatusBadRequest, "Invalid service account ID", err)
+		return
+	}
+	account, err := h.store.GetUserByID(r.Context(), id)
+	if err != nil || !account.IsServiceAccount {
+		fail(w, http.StatusNotFound, "Service account not found", err)
+		return
+	}
+	if !account.IsActive() {
+		fail(w, http.StatusConflict, "The service account is disabled", nil)
+		return
+	}
+
+	var req CreateRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		fail(w, http.StatusBadRequest, "Invalid request body", err)
+		return
+	}
+
+	h.create(w, r, account, req)
 }
 
 // create makes a token that belongs to owner and answers with it.
@@ -258,10 +290,11 @@ func (h *Handlers) AdminListHandler(w http.ResponseWriter, r *http.Request) {
 	out := make([]AdminTokenResponse, 0, len(tokens))
 	for i := range tokens {
 		out = append(out, AdminTokenResponse{
-			TokenResponse: toResponse(&tokens[i].APIToken, now),
-			UserID:        tokens[i].UserID,
-			UserEmail:     tokens[i].UserEmail,
-			UserName:      tokens[i].UserName,
+			TokenResponse:        toResponse(&tokens[i].APIToken, now),
+			UserID:               tokens[i].UserID,
+			UserEmail:            tokens[i].UserEmail,
+			UserName:             tokens[i].UserName,
+			UserIsServiceAccount: tokens[i].UserIsServiceAccount,
 		})
 	}
 	writeJSON(w, http.StatusOK, out)

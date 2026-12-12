@@ -21,6 +21,13 @@ type User struct {
 	ProfilePicURL      string         `db:"profile_pic_url" json:"profile_pic_url"`
 	IsAdmin            bool           `db:"is_admin" json:"is_admin"`
 
+	// IsServiceAccount marks an account that stands for a program, not a person. It
+	// never signs in, is never an admin and can't be impersonated: it acts only
+	// through the API tokens an admin issues for it.
+	IsServiceAccount bool `db:"is_service_account" json:"is_service_account"`
+	// Description says what a service account is for and who answers for it.
+	Description string `db:"description" json:"description,omitempty"`
+
 	CreatedAt  time.Time `db:"created_at" json:"created_at"`
 	ModifiedAt time.Time `db:"modified_at" json:"modified_at"`
 	DeletedAt  NullTime  `db:"deleted_at" json:"deleted_at"`

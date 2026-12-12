@@ -383,3 +383,68 @@ func TestScopesHandlerListsTheProjectsScopes(t *testing.T) {
 		t.Errorf("scopes = %v, want %v", got, testScopes)
 	}
 }
+
+// An admin issues a service account's tokens: the account can't sign in to make its
+// own. The token belongs to the account and acts as it.
+func TestAdminIssuesAServiceAccountsTokens(t *testing.T) {
+	f := newHandlerFixture(t)
+	admin := f.store.addUser("admin@test.local")
+	admin.IsAdmin = true
+	bot := f.store.addUser("ci-1a2b3c4d@service-accounts.invalid")
+	bot.IsServiceAccount = true
+
+	w := f.do(f.h.ServiceAccountCreateHandler, admin, validRequest(), map[string]string{"id": bot.ID.String()})
+	if w.Code != http.StatusCreated {
+		t.Fatalf("status = %d: %s", w.Code, w.Body)
+	}
+	created := decode[CreateResponse](t, w)
+
+	if owner := f.store.tokens[created.APIToken.ID].UserID; owner != bot.ID {
+		t.Fatalf("the token belongs to %s, want the service account %s", owner, bot.ID)
+	}
+	_, seen := call(NewAuth(testPrefix, "acme", f.store), "items:read", "Bearer "+created.Token)
+	if seen == nil {
+		t.Fatal("the service account's token is refused")
+	}
+	if got := auth.GetUserFromContext(seen.Context()); got.ID != bot.ID {
+		t.Errorf("the token acts as %s, want the service account", got.Email)
+	}
+
+	// The audit log says which admin issued it, and for which account.
+	entry := f.audit.last(t, types.ActionAPITokenCreated)
+	if entry.ActorUserID.UUID != admin.ID || entry.Changes["owner_user_id"] != bot.ID.String() {
+		t.Errorf("audit entry = %+v, want the admin as actor and the account as owner", entry)
+	}
+}
+
+func TestServiceAccountTokensAreOnlyForLiveServiceAccounts(t *testing.T) {
+	f := newHandlerFixture(t)
+	admin := f.store.addUser("admin@test.local")
+	admin.IsAdmin = true
+	disabled := f.store.addUser("old-9f8e7d6c@service-accounts.invalid")
+	disabled.IsServiceAccount = true
+	disabled.DeletedAt = types.NewNullTime(time.Now())
+
+	tests := []struct {
+		name   string
+		id     string
+		status int
+	}{
+		// An admin can't mint a token that acts as a person.
+		{"a person", f.user.ID.String(), http.StatusNotFound},
+		{"nobody", uuid.NewString(), http.StatusNotFound},
+		{"not an id", "ci", http.StatusBadRequest},
+		{"a disabled account", disabled.ID.String(), http.StatusConflict},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := f.do(f.h.ServiceAccountCreateHandler, admin, validRequest(), map[string]string{"id": tt.id})
+			if w.Code != tt.status {
+				t.Errorf("status = %d, want %d: %s", w.Code, tt.status, w.Body)
+			}
+		})
+	}
+	if len(f.store.tokens) != 0 {
+		t.Errorf("%d tokens were stored", len(f.store.tokens))
+	}
+}

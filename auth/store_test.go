@@ -246,3 +246,30 @@ func TestDeactivatedUserIsSignedOutAndCannotSignIn(t *testing.T) {
 		t.Error("signing in as a deactivated user set a cookie")
 	}
 }
+
+// A service account stands for a program. It acts through API tokens only: it can't
+// be signed in, and a session that names one is ended.
+func TestServiceAccountNeverHasASession(t *testing.T) {
+	store := newTestStore(t)
+	bot := &types.User{ID: uuid.New(), Email: "ci@service-accounts.invalid", IsServiceAccount: true}
+	users := &stubUserStore{users: map[uuid.UUID]*types.User{bot.ID: bot}}
+	m := NewSessionMiddleware(store, testCookieName, users, nil, 30*time.Minute)
+
+	cookie := seedSession(t, store, map[any]any{"logged": true, "user_id": bot.ID.String()})
+	_, err := m.AuthenticateWithWriter(httptest.NewRecorder(), requestWith(http.MethodGet, "/api/whatever", cookie))
+
+	var httpErr types.HTTPError
+	if !errors.As(err, &httpErr) || httpErr.Code != http.StatusUnauthorized {
+		t.Fatalf("err = %v, want a 401", err)
+	}
+	if again := open(t, store, cookie); !again.IsNew {
+		t.Error("the service account's session is still there")
+	}
+
+	h := NewOIDCHandlers(nil, store, testCookieName, users, nil)
+	r := httptest.NewRequest(http.MethodGet, "/oidc/callback", nil)
+	session, _ := store.Get(r, testCookieName)
+	if _, err := h.signIn(httptest.NewRecorder(), r, session, bot); !errors.As(err, &httpErr) || httpErr.Code != http.StatusForbidden {
+		t.Fatalf("signing in: err = %v, want a 403", err)
+	}
+}

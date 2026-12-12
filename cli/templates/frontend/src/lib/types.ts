@@ -174,6 +174,23 @@ export interface AdminApiToken extends ApiToken {
   user_id: string
   user_email: string
   user_name: string
+  user_is_service_account: boolean
+}
+
+// Service accounts: users that stand for programs. They never sign in, and act
+// through the API tokens an admin issues for them.
+export interface ServiceAccount {
+  id: string
+  name: string
+  description: string
+  active: boolean
+  created_at: string
+  disabled_at: string | null
+}
+
+export interface CreateServiceAccountRequest {
+  name: string
+  description: string
 }
 
 export interface ApiTokenScope {

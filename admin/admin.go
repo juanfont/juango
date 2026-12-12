@@ -159,9 +159,10 @@ func (h *Handlers) AdminModeDisableHandler(w http.ResponseWriter, r *http.Reques
 	delete(session.Values, "impersonation_state")
 	delete(session.Values, "original_user_id")
 
-	// Under a new ID, a request still running with the old one can't save admin mode
-	// back.
-	if err := h.sessionStore.Renew(r, w, session); err != nil {
+	// The ID stays. This only takes rights away, and the page asks for it as it
+	// unloads: the page that loads next still sends the old cookie, and with a new ID
+	// it would find itself signed out.
+	if err := session.Save(r, w); err != nil {
 		types.WriteHTTPError(w, types.NewHTTPError(http.StatusInternalServerError, "Failed to save session", err))
 		return
 	}
@@ -245,6 +246,12 @@ func (h *Handlers) ImpersonationStartHandler(w http.ResponseWriter, r *http.Requ
 
 	if targetUser.IsAdmin {
 		types.WriteHTTPError(w, types.NewHTTPError(http.StatusForbidden, "Cannot impersonate admin users", nil))
+		return
+	}
+
+	// A service account has no session to step into.
+	if targetUser.IsServiceAccount {
+		types.WriteHTTPError(w, types.NewHTTPError(http.StatusForbidden, "Cannot impersonate service accounts", nil))
 		return
 	}
 

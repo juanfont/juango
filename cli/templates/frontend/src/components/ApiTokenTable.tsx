@@ -25,6 +25,22 @@ interface ApiTokenTableProps<T extends ApiToken> {
   empty: string
 }
 
+// OwnerCell says whose a token is: a person, by name and address, or a service account.
+function OwnerCell({ token }: { token: AdminApiToken }) {
+  return (
+    <TableCell>
+      <div>{token.user_name}</div>
+      {token.user_is_service_account ? (
+        <Badge variant="secondary" className="font-normal">
+          service account
+        </Badge>
+      ) : (
+        <div className="text-xs text-muted-foreground">{token.user_email}</div>
+      )}
+    </TableCell>
+  )
+}
+
 // ApiTokenTable lists tokens. It never shows a token itself, only its last characters.
 export function ApiTokenTable<T extends ApiToken>({ tokens, showOwner, onRevoke, empty }: ApiTokenTableProps<T>) {
   if (tokens.length === 0) {
@@ -50,12 +66,7 @@ export function ApiTokenTable<T extends ApiToken>({ tokens, showOwner, onRevoke,
           {tokens.map((token) => (
             <TableRow key={token.id}>
               <TableCell className="font-medium">{token.name}</TableCell>
-              {showOwner && (
-                <TableCell>
-                  <div>{(token as unknown as AdminApiToken).user_name}</div>
-                  <div className="text-xs text-muted-foreground">{(token as unknown as AdminApiToken).user_email}</div>
-                </TableCell>
-              )}
+              {showOwner && <OwnerCell token={token as unknown as AdminApiToken} />}
               <TableCell className="font-mono text-xs">…{token.token_hint}</TableCell>
               <TableCell>
                 <div className="flex flex-wrap gap-1">

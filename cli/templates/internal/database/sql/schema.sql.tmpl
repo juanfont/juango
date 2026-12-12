@@ -28,6 +28,10 @@ CREATE TABLE IF NOT EXISTS users (
     profile_pic_url TEXT NOT NULL DEFAULT '',
     provider_identifier TEXT UNIQUE,
     is_admin INTEGER NOT NULL DEFAULT 0,
+    -- A service account stands for a program. It never signs in: provider_identifier
+    -- stays NULL, and description says what it is for and who answers for it.
+    is_service_account INTEGER NOT NULL DEFAULT 0,
+    description TEXT NOT NULL DEFAULT '',
     last_login DATETIME,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     modified_at DATETIME DEFAULT CURRENT_TIMESTAMP,

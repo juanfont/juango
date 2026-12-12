@@ -155,9 +155,10 @@ for manual testing.
 - **Signing in makes nobody an admin.** The first admin is made by hand, after
   their first sign-in: `<name> make-admin -c config.yml <email>`. `serve` logs a
   warning while there is none.
-- **Sessions change ID when their rights change.** Login, admin mode on and off,
-  and impersonation start, stop and expiry call the store's `Renew`; logout calls
-  `Delete`. Never log out by removing values and saving. The store is
+- **Sessions change ID when they gain rights or change hands.** Login, turning admin
+  mode on, and impersonation start, stop and expiry call the store's `Renew`; logout
+  calls `Delete`. Turning admin mode off keeps the ID: the page does it as it unloads,
+  and the next page still sends the old cookie. Never log out by removing values and saving. The store is
   `github.com/juanfont/sqlitestore`, the one piece a generated project imports.
 - **Client addresses come from `clientip`.** `X-Forwarded-For` is believed only
   from `trusted_proxies` (default loopback). Read the address with

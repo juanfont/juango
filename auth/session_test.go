@@ -258,3 +258,32 @@ func TestRequestLetThroughAsImpersonatedIsAlwaysMarked(t *testing.T) {
 		t.Error("a request outside an impersonation is marked as one")
 	}
 }
+
+// An impersonation is the admin's access, lent. When the admin loses theirs, by being
+// deactivated or by no longer being an admin, the impersonation ends with it.
+func TestImpersonationEndsWhenTheAdminLosesAccess(t *testing.T) {
+	tests := []struct {
+		name string
+		lose func(admin *types.User)
+	}{
+		{"deactivated", func(admin *types.User) { admin.DeletedAt = types.NewNullTime(time.Now()) }},
+		{"no longer an admin", func(admin *types.User) { admin.IsAdmin = false }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m, req, admin, _ := impersonationFixture(t, time.Minute)
+			cookie := req.Cookies()[0]
+			tt.lose(admin)
+
+			_, err := m.AuthenticateWithWriter(httptest.NewRecorder(), req)
+
+			var httpErr types.HTTPError
+			if !errors.As(err, &httpErr) || httpErr.Code != http.StatusUnauthorized {
+				t.Fatalf("err = %v, want a 401", err)
+			}
+			if again := open(t, m.sessionStore, cookie); !again.IsNew {
+				t.Error("the impersonation's session is still there")
+			}
+		})
+	}
+}
