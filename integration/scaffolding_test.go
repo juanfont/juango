@@ -598,7 +598,7 @@ func TestScaffoldingExistingDirectory(t *testing.T) {
 		t.Fatalf("Failed to create bin dir: %v", err)
 	}
 	for name, script := range map[string]string{
-		"node": "#!/bin/sh\necho v22.0.0\n",
+		"node": "#!/bin/sh\necho v22.13.0\n",
 		"npm":  "#!/bin/sh\necho 'npm: simulated failure' >&2\nexit 1\n",
 	} {
 		if err := os.WriteFile(filepath.Join(failingBin, name), []byte(script), 0755); err != nil {
