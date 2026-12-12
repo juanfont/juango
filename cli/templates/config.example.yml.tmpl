@@ -36,6 +36,13 @@ oidc:
     - profile
     - email
 
+# API tokens, for the API under /api/v1
+api:
+  # What every token starts with, before an underscore: jgo_... It is how a secret
+  # scanner tells whose a leaked token is. Tokens already issued stop working when
+  # it changes.
+  token_prefix: "jgo"
+
 # Background tasks (Asynq task queue, requires Redis)
 tasks:
   enabled: false

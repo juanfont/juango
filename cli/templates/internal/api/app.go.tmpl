@@ -13,6 +13,7 @@ import (
 	"{{.ModulePath}}/internal/database"
 	"{{.ModulePath}}/internal/types"
 	"{{.ModulePath}}/internal/web/admin"
+	"{{.ModulePath}}/internal/web/apitoken"
 	"{{.ModulePath}}/internal/web/auth"
 	"{{.ModulePath}}/internal/web/clientip"
 	"{{.ModulePath}}/internal/web/tasks"
@@ -31,6 +32,8 @@ type App struct {
 	adminHandlers     *admin.Handlers
 	adminAPIHandlers  *admin.AdminAPIHandlers
 	healthHandler     *admin.HealthHandler
+	tokenAuth         *apitoken.Auth
+	tokenHandlers     *apitoken.Handlers
 	taskClient        *tasks.Client
 
 	logger zerolog.Logger
@@ -129,6 +132,12 @@ func NewApp(ctx context.Context, config *types.Config, database *database.Databa
 	// Setup health handler
 	app.healthHandler = admin.NewHealthHandler(database)
 
+	// Setup API tokens: the check in front of /api/v1, and the endpoints people
+	// manage their tokens with
+	tokenPrefix := apitoken.Prefix(config.API.TokenPrefix + "_")
+	app.tokenAuth = apitoken.NewAuth(tokenPrefix, "{{.ProjectName}}", database)
+	app.tokenHandlers = apitoken.NewHandlers(tokenPrefix, apiScopes, database, database)
+
 	// Register routes
 	app.registerRoutes()
 
@@ -184,6 +193,26 @@ func (a *App) registerRoutes() {
 	a.router.HandleFunc("/api/admin/audit-logs",
 		a.sessionMiddleware.RequireAuth(
 			a.sessionMiddleware.RequireAdminMode(a.adminAPIHandlers.ListAuditLogsHandler))).Methods("GET")
+
+	// API token routes. They take a session, never a token: a token can't make
+	// or revoke tokens.
+	a.router.HandleFunc("/api/tokens",
+		a.sessionMiddleware.RequireAuth(a.tokenHandlers.ListHandler)).Methods("GET")
+	a.router.HandleFunc("/api/tokens",
+		a.sessionMiddleware.RequireAuth(a.tokenHandlers.CreateHandler)).Methods("POST")
+	a.router.HandleFunc("/api/tokens/scopes",
+		a.sessionMiddleware.RequireAuth(a.tokenHandlers.ScopesHandler)).Methods("GET")
+	a.router.HandleFunc("/api/tokens/{id}",
+		a.sessionMiddleware.RequireAuth(a.tokenHandlers.RevokeHandler)).Methods("DELETE")
+	a.router.HandleFunc("/api/admin/tokens",
+		a.sessionMiddleware.RequireAuth(
+			a.sessionMiddleware.RequireAdminMode(a.tokenHandlers.AdminListHandler))).Methods("GET")
+	a.router.HandleFunc("/api/admin/tokens/{id}",
+		a.sessionMiddleware.RequireAuth(
+			a.sessionMiddleware.RequireAdminMode(a.tokenHandlers.AdminRevokeHandler))).Methods("DELETE")
+
+	// The API for scripts, under /api/v1: API tokens only
+	a.registerV1Routes()
 
 	// Task routes
 	a.router.HandleFunc("/api/admin/tasks/dummy",

@@ -1,0 +1,81 @@
+package api
+
+import (
+	"encoding/json"
+	"net/http"
+	"time"
+
+	"{{.ModulePath}}/internal/web/apitoken"
+	"{{.ModulePath}}/internal/web/auth"
+)
+
+// v1Route is one endpoint of the API under /api/v1. A request reaches its handler
+// only with an API token that has the scope; an empty scope takes any token.
+type v1Route struct {
+	Method  string
+	Path    string
+	Scope   apitoken.Scope
+	Handler func(*App) http.HandlerFunc
+}
+
+// v1Routes is the whole API. Add your endpoints here.
+var v1Routes = []v1Route{
+	{"GET", "/api/v1/me", ScopeProfileRead, func(a *App) http.HandlerFunc { return a.V1MeHandler }},
+}
+
+func (a *App) registerV1Routes() {
+	for _, rt := range v1Routes {
+		a.router.HandleFunc(rt.Path, a.tokenAuth.Require(rt.Scope, rt.Handler(a))).Methods(rt.Method)
+	}
+
+	// Anything else under /api/v1 is an error in JSON. Without this it would fall
+	// through to the frontend and answer 200 with a page.
+	a.router.PathPrefix("/api/v1/").HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		apitoken.WriteError(w, http.StatusNotFound, "not_found", "No such endpoint: "+r.Method+" "+r.URL.Path)
+	})
+}
+
+func writeV1(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	json.NewEncoder(w).Encode(v)
+}
+
+// V1Me is the answer of GET /api/v1/me: who a token acts as, and what it may do.
+type V1Me struct {
+	User  V1User  `json:"user"`
+	Token V1Token `json:"token"`
+}
+
+type V1User struct {
+	ID    string `json:"id"`
+	Email string `json:"email"`
+	Name  string `json:"name"`
+}
+
+type V1Token struct {
+	ID        string    `json:"id"`
+	Name      string    `json:"name"`
+	Scopes    []string  `json:"scopes"`
+	ExpiresAt time.Time `json:"expires_at"`
+}
+
+// V1MeHandler handles GET /api/v1/me.
+func (a *App) V1MeHandler(w http.ResponseWriter, r *http.Request) {
+	user := auth.GetUserFromContext(r.Context())
+	tok := apitoken.TokenFromContext(r.Context())
+
+	name := user.DisplayName
+	if name == "" {
+		name = user.Name
+	}
+	writeV1(w, http.StatusOK, V1Me{
+		User: V1User{ID: user.ID.String(), Email: user.Email, Name: name},
+		Token: V1Token{
+			ID:        tok.ID.String(),
+			Name:      tok.Name,
+			Scopes:    append([]string{}, tok.Scopes...),
+			ExpiresAt: tok.ExpiresAt,
+		},
+	})
+}

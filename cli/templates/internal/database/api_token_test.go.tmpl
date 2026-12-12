@@ -1,0 +1,177 @@
+package database
+
+import (
+	"context"
+	"errors"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"{{.ModulePath}}/internal/web/apitoken"
+	juangotypes "{{.ModulePath}}/internal/web/types"
+)
+
+// testDB is a database in a file of the test's own.
+func testDB(t *testing.T) *Database {
+	t.Helper()
+
+	db, err := New(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatalf("opening the database: %v", err)
+	}
+	t.Cleanup(func() { db.Close() })
+	return db
+}
+
+func testUser(t *testing.T, db *Database, email string) uuid.UUID {
+	t.Helper()
+
+	id := uuid.New()
+	if _, err := db.DB().Exec(`INSERT INTO users (id, email, name, display_name) VALUES (?, ?, ?, ?)`,
+		id.String(), email, email, "Test User"); err != nil {
+		t.Fatalf("creating the user: %v", err)
+	}
+	return id
+}
+
+func testToken(t *testing.T, db *Database, userID uuid.UUID, name string) *juangotypes.APIToken {
+	t.Helper()
+
+	gen := apitoken.Prefix("test_").Generate()
+	tok, err := db.CreateAPIToken(context.Background(), &juangotypes.APIToken{
+		UserID:    userID,
+		Name:      name,
+		TokenHash: gen.Hash,
+		TokenHint: gen.Hint,
+		Scopes:    juangotypes.StringArray{"profile:read"},
+		ExpiresAt: time.Now().Add(time.Hour),
+	})
+	if err != nil {
+		t.Fatalf("creating the token: %v", err)
+	}
+	return tok
+}
+
+func TestAPITokenIsFoundByHashAndByID(t *testing.T) {
+	db := testDB(t)
+	ctx := context.Background()
+	tok := testToken(t, db, testUser(t, db, "user@test.local"), "script")
+
+	byHash, err := db.GetAPITokenByHash(ctx, tok.TokenHash)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if byHash.ID != tok.ID || byHash.Name != "script" || len(byHash.Scopes) != 1 || byHash.Scopes[0] != "profile:read" {
+		t.Errorf("by hash = %+v", byHash)
+	}
+	if byHash.RevokedAt.Valid || byHash.LastUsedAt.Valid {
+		t.Error("a new token is revoked or used")
+	}
+
+	if byID, err := db.GetAPITokenByID(ctx, tok.ID); err != nil || byID.TokenHash != tok.TokenHash {
+		t.Errorf("by id = %+v, %v", byID, err)
+	}
+
+	if _, err := db.GetAPITokenByHash(ctx, "no such hash"); !errors.Is(err, apitoken.ErrNotFound) {
+		t.Errorf("an unknown hash: %v, want apitoken.ErrNotFound", err)
+	}
+	if _, err := db.GetAPITokenByID(ctx, uuid.New()); !errors.Is(err, apitoken.ErrNotFound) {
+		t.Errorf("an unknown id: %v, want apitoken.ErrNotFound", err)
+	}
+}
+
+func TestAPITokensAreListedPerUserAndWithOwners(t *testing.T) {
+	db := testDB(t)
+	ctx := context.Background()
+	alice := testUser(t, db, "alice@test.local")
+	bob := testUser(t, db, "bob@test.local")
+	testToken(t, db, alice, "one")
+	testToken(t, db, alice, "two")
+	testToken(t, db, bob, "three")
+
+	mine, err := db.ListAPITokensByUser(ctx, alice)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(mine) != 2 {
+		t.Errorf("alice has %d tokens listed, want 2", len(mine))
+	}
+
+	all, err := db.ListAllAPITokens(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(all) != 3 {
+		t.Fatalf("%d tokens listed, want 3", len(all))
+	}
+	for _, tok := range all {
+		want := "alice@test.local"
+		if tok.UserID == bob {
+			want = "bob@test.local"
+		}
+		if tok.UserEmail != want || tok.UserName != "Test User" {
+			t.Errorf("token %q belongs to %q (%q), want %q", tok.Name, tok.UserEmail, tok.UserName, want)
+		}
+	}
+}
+
+func TestRevokeAPIToken(t *testing.T) {
+	db := testDB(t)
+	ctx := context.Background()
+	tok := testToken(t, db, testUser(t, db, "user@test.local"), "script")
+
+	if err := db.RevokeAPIToken(ctx, tok.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := db.GetAPITokenByID(ctx, tok.ID); !got.RevokedAt.Valid || got.IsUsable(time.Now()) {
+		t.Error("the token is still usable")
+	}
+
+	if err := db.RevokeAPIToken(ctx, tok.ID); !errors.Is(err, apitoken.ErrAlreadyRevoked) {
+		t.Errorf("revoking twice: %v, want apitoken.ErrAlreadyRevoked", err)
+	}
+	if err := db.RevokeAPIToken(ctx, uuid.New()); !errors.Is(err, apitoken.ErrNotFound) {
+		t.Errorf("revoking an unknown token: %v, want apitoken.ErrNotFound", err)
+	}
+}
+
+func TestTouchAPIToken(t *testing.T) {
+	db := testDB(t)
+	ctx := context.Background()
+	tok := testToken(t, db, testUser(t, db, "user@test.local"), "script")
+
+	at := time.Now().Truncate(time.Second)
+	if err := db.TouchAPIToken(ctx, tok.ID, at, "192.0.2.7"); err != nil {
+		t.Fatal(err)
+	}
+	got, err := db.GetAPITokenByID(ctx, tok.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.LastUsedAt.Valid || !got.LastUsedAt.Time.Equal(at) || got.LastUsedIP.String != "192.0.2.7" {
+		t.Errorf("last use = %v from %q", got.LastUsedAt, got.LastUsedIP.String)
+	}
+}
+
+// An audit log entry written for a request that came with a token names the token.
+func TestAuditLogNamesTheAPIToken(t *testing.T) {
+	db := testDB(t)
+	userID := testUser(t, db, "user@test.local")
+	tokenID := uuid.New()
+
+	ctx := juangotypes.WithAPITokenID(context.Background(), tokenID)
+	entry := juangotypes.NewAuditLog(&juangotypes.NullUUID{UUID: userID, Valid: true}, "item.created", "item", "42")
+	if err := db.CreateAuditLog(ctx, entry); err != nil {
+		t.Fatal(err)
+	}
+
+	logs, err := db.GetAuditLogs(context.Background(), juangotypes.AuditLogFilter{Limit: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(logs) != 1 || logs[0].Changes["via_api_token"] != tokenID.String() {
+		t.Errorf("audit log = %+v, want one entry naming the token", logs)
+	}
+}

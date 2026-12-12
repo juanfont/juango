@@ -152,3 +152,43 @@ export interface Notification {
   read_at?: string
   created_at: string
 }
+
+// API tokens
+export type ApiTokenStatus = "active" | "expired" | "revoked"
+
+export interface ApiToken {
+  id: string
+  name: string
+  token_hint: string
+  scopes: string[]
+  status: ApiTokenStatus
+  expires_at: string
+  created_at: string
+  last_used_at: string | null
+  last_used_ip?: string
+  revoked_at: string | null
+}
+
+// A token with its owner, as admins see it.
+export interface AdminApiToken extends ApiToken {
+  user_id: string
+  user_email: string
+  user_name: string
+}
+
+export interface ApiTokenScope {
+  scope: string
+  description: string
+}
+
+export interface CreateApiTokenRequest {
+  name: string
+  scopes: string[]
+  expires_in_days: number
+}
+
+// token is the secret itself. The server sends it this once and never again.
+export interface CreateApiTokenResponse {
+  token: string
+  api_token: ApiToken
+}

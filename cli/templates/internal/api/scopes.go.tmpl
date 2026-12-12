@@ -1,0 +1,16 @@
+package api
+
+import (
+	"{{.ModulePath}}/internal/web/apitoken"
+)
+
+// The scopes an API token can be limited to. To add one: declare it here with its
+// description, and name it on the routes that need it in v1Routes.
+const (
+	ScopeProfileRead apitoken.Scope = "profile:read"
+)
+
+// apiScopes are shown, in this order, to the person creating a token.
+var apiScopes = apitoken.Scopes{
+	{Scope: ScopeProfileRead, Description: "Read your name and email"},
+}

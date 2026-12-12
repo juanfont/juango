@@ -16,6 +16,11 @@ import type {
   AuditLogFilters,
   AuditLogStats,
   TaskResponse,
+  ApiToken,
+  AdminApiToken,
+  ApiTokenScope,
+  CreateApiTokenRequest,
+  CreateApiTokenResponse,
 } from "./types"
 
 const DEFAULT_API_BASE = "/api"
@@ -45,9 +50,17 @@ export class ApiClient {
     const response = await fetch(url, config)
 
     if (!response.ok) {
+      // A plain-text body is the server's own message, which says more than the status.
+      const plain = response.headers.get("Content-Type")?.startsWith("text/plain")
+      const message = plain ? (await response.text()).trim() : ""
       throw new Error(
-        `HTTP error! status: ${response.status} ${response.statusText}`
+        message || `HTTP error! status: ${response.status} ${response.statusText}`
       )
+    }
+
+    // 204 No Content has nothing to parse.
+    if (response.status === 204) {
+      return undefined as T
     }
 
     return await response.json()
@@ -154,6 +167,35 @@ export class ApiClient {
 
   async getAuditLogStats(): Promise<AuditLogStats> {
     return this.request<AuditLogStats>("/admin/audit-logs/stats")
+  }
+
+  // API tokens: the signed-in user's own
+  async getApiTokens(): Promise<ApiToken[]> {
+    return this.request<ApiToken[]>("/tokens")
+  }
+
+  async getApiTokenScopes(): Promise<ApiTokenScope[]> {
+    return this.request<ApiTokenScope[]>("/tokens/scopes")
+  }
+
+  async createApiToken(data: CreateApiTokenRequest): Promise<CreateApiTokenResponse> {
+    return this.request<CreateApiTokenResponse>("/tokens", {
+      method: "POST",
+      body: JSON.stringify(data),
+    })
+  }
+
+  async revokeApiToken(id: string): Promise<void> {
+    return this.request<void>(`/tokens/${id}`, { method: "DELETE" })
+  }
+
+  // Admin: everyone's API tokens
+  async getAllApiTokens(): Promise<AdminApiToken[]> {
+    return this.request<AdminApiToken[]>("/admin/tokens")
+  }
+
+  async adminRevokeApiToken(id: string): Promise<void> {
+    return this.request<void>(`/admin/tokens/${id}`, { method: "DELETE" })
   }
 
   // Tasks

@@ -10,6 +10,8 @@ import Login from './pages/Login'
 import AdminUsers from './pages/admin/Users'
 import AdminAuditLogs from './pages/admin/AuditLogs'
 import AdminTasks from './pages/admin/Tasks'
+import AdminTokens from './pages/admin/Tokens'
+import Tokens from './pages/Tokens'
 
 export default function App() {
   return (
@@ -30,6 +32,8 @@ export default function App() {
               <Route path="admin/users" element={<AdminUsers />} />
               <Route path="admin/audit-logs" element={<AdminAuditLogs />} />
               <Route path="admin/tasks" element={<AdminTasks />} />
+              <Route path="admin/tokens" element={<AdminTokens />} />
+              <Route path="tokens" element={<Tokens />} />
               {/* Add your application-specific routes here */}
             </Route>
           </Routes>

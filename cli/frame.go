@@ -20,7 +20,7 @@ const juangoModule = "github.com/juanfont/juango"
 const frameDir = "internal/web"
 
 // framePackages are the packages a generated project gets its own copy of.
-var framePackages = []string{"admin", "auth", "clientip", "database", "frontend", "middleware", "tasks", "types"}
+var framePackages = []string{"admin", "apitoken", "auth", "clientip", "database", "frontend", "middleware", "tasks", "types"}
 
 // frame is the module's own source: framePackages, go.mod, go.sum and LICENSE. Execute
 // sets it from what main embeds, because only the module's root can embed them.

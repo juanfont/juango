@@ -73,6 +73,10 @@ const (
 	ActionUserAdminGranted     = "user.admin_granted"
 	ActionUserAdminRevoked     = "user.admin_revoked"
 
+	// API token actions
+	ActionAPITokenCreated = "api_token.created"
+	ActionAPITokenRevoked = "api_token.revoked"
+
 	// Task actions
 	ActionTaskCreated   = "task.created"
 	ActionTaskStarted   = "task.started"
@@ -82,8 +86,9 @@ const (
 
 // Resource types for audit logging.
 const (
-	ResourceTypeUser = "user"
-	ResourceTypeTask = "task"
+	ResourceTypeUser     = "user"
+	ResourceTypeTask     = "task"
+	ResourceTypeAPIToken = "api_token"
 )
 
 // NewAuditLog creates a new audit log entry with common fields.

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"regexp"
 	"strings"
 	"time"
 
@@ -44,6 +45,11 @@ type RedisConfig struct {
 	DB       int    `mapstructure:"db"`
 }
 
+type APIConfig struct {
+	// TokenPrefix is what every API token starts with, before an underscore.
+	TokenPrefix string `mapstructure:"token_prefix"`
+}
+
 type OIDCConfig struct {
 	Issuer       string   `mapstructure:"issuer"`
 	ClientID     string   `mapstructure:"client_id"`
@@ -63,6 +69,7 @@ type Config struct {
 	Tasks    TasksConfig    `mapstructure:"tasks"`
 	Redis    RedisConfig    `mapstructure:"redis"`
 	OIDC     OIDCConfig     `mapstructure:"oidc"`
+	API      APIConfig      `mapstructure:"api"`
 	Logging  LogConfig      `mapstructure:"logging"`
 }
 
@@ -88,6 +95,7 @@ func ReadViperConfig(path string, isFile bool) error {
 	viper.SetDefault("admin_mode_timeout", 30*time.Minute)
 	viper.SetDefault("trusted_proxies", []string{"127.0.0.0/8", "::1/128"})
 	viper.SetDefault("tasks.enabled", false)
+	viper.SetDefault("api.token_prefix", "jgo")
 	viper.SetDefault("redis.addr", "localhost:6379")
 	viper.SetDefault("logging.level", "info")
 	viper.SetDefault("logging.format", TextLogFormat)
@@ -130,6 +138,9 @@ func GetConfig() (*Config, error) {
 			AuthenticationKey: viper.GetString("session.authentication_key"),
 			EncryptionKey:     viper.GetString("session.encryption_key"),
 		},
+		API: APIConfig{
+			TokenPrefix: viper.GetString("api.token_prefix"),
+		},
 		OIDC: OIDCConfig{
 			ClientID:     viper.GetString("oidc.client_id"),
 			ClientSecret: viper.GetString("oidc.client_secret"),
@@ -158,6 +169,8 @@ func getLogConfig() LogConfig {
 	}
 }
 
+var tokenPrefix = regexp.MustCompile(`^[a-z][a-z0-9]{0,15}$`)
+
 func validateConfig() error {
 	var errorText string
 
@@ -181,6 +194,9 @@ func validateConfig() error {
 	}
 	if viper.GetString("oidc.issuer") == "" {
 		errorText += "oidc.issuer is required\n"
+	}
+	if !tokenPrefix.MatchString(viper.GetString("api.token_prefix")) {
+		errorText += "api.token_prefix must be 1 to 16 lowercase letters and digits, starting with a letter\n"
 	}
 	for _, cidr := range viper.GetStringSlice("trusted_proxies") {
 		if _, _, err := net.ParseCIDR(cidr); err != nil {

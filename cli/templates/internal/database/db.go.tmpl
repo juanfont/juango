@@ -92,6 +92,11 @@ func (d *Database) GetUserByID(ctx context.Context, userID uuid.UUID) (*juangoty
 // CreateAuditLog creates an audit log entry.
 // Implements auth.AuditLogger interface.
 func (d *Database) CreateAuditLog(ctx context.Context, log *juangotypes.AuditLog) error {
+	// What a script did with an API token is told apart from what a person did.
+	if tokenID, ok := juangotypes.APITokenIDFromContext(ctx); ok {
+		log.AddDetail("via_api_token", tokenID.String())
+	}
+
 	_, err := d.DB().NamedExecContext(ctx, `
 		INSERT INTO audit_log (timestamp, actor_user_id, action, resource_type, resource_id, changes, ip_address, user_agent)
 		VALUES (:timestamp, :actor_user_id, :action, :resource_type, :resource_id, :changes, :ip_address, :user_agent)
