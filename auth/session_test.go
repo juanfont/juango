@@ -49,7 +49,7 @@ func (s *stubUserStore) GetUserByID(ctx context.Context, userID uuid.UUID) (*typ
 func impersonationFixture(t *testing.T, startedAgo time.Duration) (*SessionMiddleware, *http.Request, *types.User, *types.User) {
 	t.Helper()
 
-	store := sessions.NewCookieStore([]byte("a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4"))
+	store := newTestStore(t)
 
 	admin := &types.User{ID: uuid.New(), Email: "admin@test.local", IsAdmin: true}
 	target := &types.User{ID: uuid.New(), Email: "user@test.local"}

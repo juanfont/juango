@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/gorilla/sessions"
 	"github.com/juanfont/juango/types"
 	"github.com/rs/zerolog/log"
 )
@@ -25,7 +24,7 @@ const (
 
 // SessionMiddleware provides session-based authentication middleware.
 type SessionMiddleware struct {
-	sessionStore     sessions.Store
+	sessionStore     SessionStore
 	cookieName       string
 	userStore        UserStore
 	auditLogger      AuditLogger
@@ -34,7 +33,7 @@ type SessionMiddleware struct {
 
 // NewSessionMiddleware creates a new session middleware.
 func NewSessionMiddleware(
-	sessionStore sessions.Store,
+	sessionStore SessionStore,
 	cookieName string,
 	userStore UserStore,
 	auditLogger AuditLogger,
@@ -62,7 +61,7 @@ func (m *SessionMiddleware) Authenticate(r *http.Request) (*types.User, error) {
 // The writer is used to persist session changes made during authentication (i.e.
 // restoring the original user when an impersonation has expired). It may be nil.
 func (m *SessionMiddleware) AuthenticateWithWriter(w http.ResponseWriter, r *http.Request) (*types.User, error) {
-	session, err := m.sessionStore.Get(r, m.cookieName)
+	session, err := getSession(m.sessionStore, w, r, m.cookieName)
 	if err != nil {
 		return nil, types.NewHTTPError(http.StatusInternalServerError, "Failed to get session", err)
 	}
@@ -88,8 +87,10 @@ func (m *SessionMiddleware) AuthenticateWithWriter(w http.ResponseWriter, r *htt
 				delete(session.Values, "impersonation_state")
 				delete(session.Values, "original_user_id")
 
+				// Back to the admin is more than the impersonated user could do, so the
+				// session gets a new ID.
 				if w != nil {
-					if err := session.Save(r, w); err != nil {
+					if err := m.sessionStore.Renew(r, w, session); err != nil {
 						log.Error().Err(err).Msg("Failed to save session while restoring user after expired impersonation")
 					}
 				} else {

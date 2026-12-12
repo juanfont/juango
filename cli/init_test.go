@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/juanfont/sqlitestore"
 )
 
 func TestGoPackageName(t *testing.T) {
@@ -286,5 +288,23 @@ func TestGenerateProjectFollowsSymlinksInsideTheDirectory(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, "tools", "build_frontend.sh")); err != nil {
 		t.Errorf("the script was not written through the symlink inside the project: %v", err)
+	}
+}
+
+// The generated schema declares the sessions table itself, because the database
+// refuses to start on a table it wasn't told about. The declaration has to be the
+// store's own, or the store's CREATE TABLE IF NOT EXISTS would hide a difference.
+func TestGeneratedSchemaDeclaresTheStoresSessionsTable(t *testing.T) {
+	dir := t.TempDir()
+	if _, err := generateProject(dir, newTemplateData("myapp", "git.example.com/team/myapp", "", 8080)); err != nil {
+		t.Fatal(err)
+	}
+
+	schema, err := os.ReadFile(filepath.Join(dir, "internal", "database", "sql", "schema.sql"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := strings.TrimSpace(sqlitestore.Schema("sessions")); !strings.Contains(string(schema), want) {
+		t.Errorf("schema.sql does not contain the store's schema:\n%s", want)
 	}
 }

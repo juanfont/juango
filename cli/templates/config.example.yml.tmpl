@@ -19,6 +19,7 @@ database:
 
 # Session configuration
 session:
+  # When advertise_url is https, the cookie is sent as __Host-<cookie_name>.
   cookie_name: "{{.ProjectName}}_session"
   cookie_expiry: 24h
   # Generate with: openssl rand -hex 16

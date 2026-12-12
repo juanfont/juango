@@ -2,16 +2,16 @@ package api
 
 import (
 	"context"
-	"net/http"
+	"strings"
+	"time"
 
 	"github.com/gorilla/mux"
-	"github.com/gorilla/sessions"
 	"github.com/juanfont/juango/admin"
 	"github.com/juanfont/juango/auth"
 	"github.com/juanfont/juango/clientip"
 	"github.com/juanfont/juango/tasks"
 	juangotypes "github.com/juanfont/juango/types"
-	"github.com/michaeljs1990/sqlitestore"
+	"github.com/juanfont/sqlitestore"
 	"github.com/rs/zerolog"
 	"github.com/rs/zerolog/log"
 	"{{.ModulePath}}/internal/database"
@@ -24,7 +24,7 @@ type App struct {
 	oidcProvider *auth.OIDCProvider
 	router       *mux.Router
 
-	sessionStore      *sqlitestore.SqliteStore
+	sessionStore      *sqlitestore.Store
 	sessionMiddleware *auth.SessionMiddleware
 	oidcHandlers      *auth.OIDCHandlers
 	adminHandlers     *admin.Handlers
@@ -58,12 +58,11 @@ func NewApp(ctx context.Context, config *types.Config, database *database.Databa
 		return nil, err
 	}
 
-	// Setup session store
-	sessionStore, err := sqlitestore.NewSqliteStoreFromConnection(
+	// Setup session store. Its cookies are HttpOnly, Secure and SameSite=Lax.
+	sessionStore, err := sqlitestore.New(
 		database.DB().DB,
 		"sessions",
-		"/",
-		int(config.Session.CookieExpiry.Seconds()),
+		config.Session.CookieExpiry,
 		[]byte(config.Session.AuthenticationKey),
 		[]byte(config.Session.EncryptionKey),
 	)
@@ -71,13 +70,20 @@ func NewApp(ctx context.Context, config *types.Config, database *database.Databa
 		return nil, err
 	}
 
-	sessionStore.Options = &sessions.Options{
-		Path:     "/",
-		MaxAge:   int(config.Session.CookieExpiry.Seconds()),
-		HttpOnly: true,
-		Secure:   false,
-		SameSite: http.SameSiteLaxMode,
+	// Over HTTPS the cookie's name gets the __Host- prefix, which keeps a sibling
+	// subdomain from setting it. Over plain HTTP, as in development, browsers refuse
+	// both the prefix and Secure.
+	cookieName := config.Session.CookieName
+	if strings.HasPrefix(config.AdvertiseURL, "https://") {
+		cookieName = "__Host-" + strings.TrimPrefix(cookieName, "__Host-")
+	} else {
+		sessionStore.Options.Secure = false
 	}
+
+	// Expired sessions open nothing; this only keeps the table small.
+	go sessionStore.CleanupEvery(ctx, time.Hour, func(err error) {
+		log.Error().Err(err).Msg("Cleaning up expired sessions")
+	})
 
 	app := &App{
 		config:       config,
@@ -92,7 +98,7 @@ func NewApp(ctx context.Context, config *types.Config, database *database.Databa
 	// Setup session middleware
 	app.sessionMiddleware = auth.NewSessionMiddleware(
 		sessionStore,
-		config.Session.CookieName,
+		cookieName,
 		database,
 		database,
 		config.AdminModeTimeout,
@@ -102,7 +108,7 @@ func NewApp(ctx context.Context, config *types.Config, database *database.Databa
 	app.oidcHandlers = auth.NewOIDCHandlers(
 		oidcProvider,
 		sessionStore,
-		config.Session.CookieName,
+		cookieName,
 		database,
 		database,
 	)
@@ -110,7 +116,7 @@ func NewApp(ctx context.Context, config *types.Config, database *database.Databa
 	// Setup admin handlers
 	app.adminHandlers = admin.NewHandlers(
 		sessionStore,
-		config.Session.CookieName,
+		cookieName,
 		database,
 		database,
 		config.AdminModeTimeout,

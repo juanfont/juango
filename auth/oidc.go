@@ -288,14 +288,14 @@ type AdminAuditStore interface {
 // OIDCHandlers provides HTTP handlers for OIDC authentication.
 type OIDCHandlers struct {
 	provider     *OIDCProvider
-	sessionStore sessions.Store
+	sessionStore SessionStore
 	cookieName   string
 	userStore    UserStore
 	auditLogger  AuditLogger
 }
 
 // NewOIDCHandlers creates new OIDC handlers.
-func NewOIDCHandlers(provider *OIDCProvider, sessionStore sessions.Store, cookieName string, userStore UserStore, auditLogger AuditLogger) *OIDCHandlers {
+func NewOIDCHandlers(provider *OIDCProvider, sessionStore SessionStore, cookieName string, userStore UserStore, auditLogger AuditLogger) *OIDCHandlers {
 	return &OIDCHandlers{
 		provider:     provider,
 		sessionStore: sessionStore,
@@ -307,7 +307,7 @@ func NewOIDCHandlers(provider *OIDCProvider, sessionStore sessions.Store, cookie
 
 // LoginHandler redirects to the OIDC provider for authentication.
 func (h *OIDCHandlers) LoginHandler(w http.ResponseWriter, r *http.Request) {
-	session, err := h.sessionStore.Get(r, h.cookieName)
+	session, err := getSession(h.sessionStore, w, r, h.cookieName)
 	if err != nil {
 		types.WriteHTTPError(w, err)
 		return
@@ -343,7 +343,7 @@ func (h *OIDCHandlers) LoginHandler(w http.ResponseWriter, r *http.Request) {
 func (h *OIDCHandlers) CallbackHandler(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
-	session, err := h.sessionStore.Get(r, h.cookieName)
+	session, err := getSession(h.sessionStore, w, r, h.cookieName)
 	if err != nil {
 		types.WriteHTTPError(w, err)
 		return
@@ -412,19 +412,8 @@ func (h *OIDCHandlers) CallbackHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// Save session
-	session, err = h.sessionStore.Get(r, h.cookieName)
+	next, err := h.signIn(w, r, session, user)
 	if err != nil {
-		types.WriteHTTPError(w, err)
-		return
-	}
-
-	session.Values["logged"] = true
-	session.Values["user_id"] = user.ID.String()
-	// Back where the user was going when login was asked of them.
-	next := takeNext(session)
-
-	if err := session.Save(r, w); err != nil {
 		types.WriteHTTPError(w, err)
 		return
 	}
@@ -433,11 +422,27 @@ func (h *OIDCHandlers) CallbackHandler(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, next, http.StatusFound)
 }
 
+// signIn makes the session user's, and returns where they were going when login was
+// asked of them. The session keeps nothing from before the login and gets a new ID:
+// a cookie planted in the browser beforehand opens nothing afterwards.
+func (h *OIDCHandlers) signIn(w http.ResponseWriter, r *http.Request, session *sessions.Session, user *types.User) (string, error) {
+	next := takeNext(session)
+
+	clear(session.Values)
+	session.Values["logged"] = true
+	session.Values["user_id"] = user.ID.String()
+
+	if err := h.sessionStore.Renew(r, w, session); err != nil {
+		return "", err
+	}
+	return next, nil
+}
+
 // LogoutHandler handles logout.
 func (h *OIDCHandlers) LogoutHandler(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
-	session, err := h.sessionStore.Get(r, h.cookieName)
+	session, err := getSession(h.sessionStore, w, r, h.cookieName)
 	if err != nil {
 		types.WriteHTTPError(w, err)
 		return
@@ -463,14 +468,9 @@ func (h *OIDCHandlers) LogoutHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// Clear session
-	delete(session.Values, "logged")
-	delete(session.Values, "user_id")
-	delete(session.Values, "admin_mode")
-	delete(session.Values, "impersonation_state")
-	delete(session.Values, "original_user_id")
-
-	if err := session.Save(r, w); err != nil {
+	// The session ends in the store, not only in the browser: a request still running
+	// with it can't save it back.
+	if err := h.sessionStore.Delete(r, w, session); err != nil {
 		types.WriteHTTPError(w, err)
 		return
 	}
@@ -484,7 +484,7 @@ func (h *OIDCHandlers) LogoutHandler(w http.ResponseWriter, r *http.Request) {
 
 // SessionCheckHandler checks the current session status.
 func (h *OIDCHandlers) SessionCheckHandler(w http.ResponseWriter, r *http.Request) {
-	session, err := h.sessionStore.Get(r, h.cookieName)
+	session, err := getSession(h.sessionStore, w, r, h.cookieName)
 	if err != nil {
 		types.WriteHTTPError(w, types.NewHTTPError(http.StatusInternalServerError, "Failed to get session", err))
 		return
@@ -508,9 +508,7 @@ func (h *OIDCHandlers) SessionCheckHandler(w http.ResponseWriter, r *http.Reques
 
 	userIDStr, ok := session.Values["user_id"].(string)
 	if !ok {
-		delete(session.Values, "logged")
-		delete(session.Values, "user_id")
-		session.Save(r, w)
+		h.endSession(w, r, session)
 
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusUnauthorized)
@@ -523,9 +521,7 @@ func (h *OIDCHandlers) SessionCheckHandler(w http.ResponseWriter, r *http.Reques
 
 	userID, err := uuid.Parse(userIDStr)
 	if err != nil {
-		delete(session.Values, "logged")
-		delete(session.Values, "user_id")
-		session.Save(r, w)
+		h.endSession(w, r, session)
 
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusUnauthorized)
@@ -538,9 +534,7 @@ func (h *OIDCHandlers) SessionCheckHandler(w http.ResponseWriter, r *http.Reques
 
 	user, err := h.userStore.GetUserByID(r.Context(), userID)
 	if err != nil {
-		delete(session.Values, "logged")
-		delete(session.Values, "user_id")
-		session.Save(r, w)
+		h.endSession(w, r, session)
 
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusUnauthorized)
@@ -564,4 +558,11 @@ func (h *OIDCHandlers) SessionCheckHandler(w http.ResponseWriter, r *http.Reques
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
 	json.NewEncoder(w).Encode(response)
+}
+
+// endSession ends a session that names no usable user.
+func (h *OIDCHandlers) endSession(w http.ResponseWriter, r *http.Request, session *sessions.Session) {
+	if err := h.sessionStore.Delete(r, w, session); err != nil {
+		log.Error().Err(err).Msg("Failed to end a session without a usable user")
+	}
 }

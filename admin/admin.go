@@ -18,7 +18,7 @@ import (
 
 // Handlers provides HTTP handlers for admin mode and impersonation.
 type Handlers struct {
-	sessionStore     sessions.Store
+	sessionStore     auth.SessionStore
 	cookieName       string
 	userStore        auth.UserStore
 	auditLogger      auth.AuditLogger
@@ -27,7 +27,7 @@ type Handlers struct {
 
 // NewHandlers creates new admin handlers.
 func NewHandlers(
-	sessionStore sessions.Store,
+	sessionStore auth.SessionStore,
 	cookieName string,
 	userStore auth.UserStore,
 	auditLogger auth.AuditLogger,
@@ -97,8 +97,9 @@ func (h *Handlers) AdminModeEnableHandler(w http.ResponseWriter, r *http.Request
 		IPAddress: clientip.FromRequest(r),
 	}
 
+	// The session may do more from here on, so it gets a new ID.
 	session.Values["admin_mode"] = adminState
-	if err := session.Save(r, w); err != nil {
+	if err := h.sessionStore.Renew(r, w, session); err != nil {
 		types.WriteHTTPError(w, types.NewHTTPError(http.StatusInternalServerError, "Failed to save session", err))
 		return
 	}
@@ -157,7 +158,9 @@ func (h *Handlers) AdminModeDisableHandler(w http.ResponseWriter, r *http.Reques
 	delete(session.Values, "impersonation_state")
 	delete(session.Values, "original_user_id")
 
-	if err := session.Save(r, w); err != nil {
+	// Under a new ID, a request still running with the old one can't save admin mode
+	// back.
+	if err := h.sessionStore.Renew(r, w, session); err != nil {
 		types.WriteHTTPError(w, types.NewHTTPError(http.StatusInternalServerError, "Failed to save session", err))
 		return
 	}
@@ -261,7 +264,8 @@ func (h *Handlers) ImpersonationStartHandler(w http.ResponseWriter, r *http.Requ
 	session.Values["original_user_id"] = originalAdminID.String()
 	session.Values["user_id"] = targetUser.ID.String()
 
-	if err := session.Save(r, w); err != nil {
+	// The session becomes someone else's: a new ID.
+	if err := h.sessionStore.Renew(r, w, session); err != nil {
 		types.WriteHTTPError(w, types.NewHTTPError(http.StatusInternalServerError, "Failed to save session", err))
 		return
 	}
@@ -345,7 +349,8 @@ func (h *Handlers) ImpersonationStopHandler(w http.ResponseWriter, r *http.Reque
 	delete(session.Values, "impersonation_state")
 	delete(session.Values, "original_user_id")
 
-	if err := session.Save(r, w); err != nil {
+	// Back to the admin, under a new ID.
+	if err := h.sessionStore.Renew(r, w, session); err != nil {
 		types.WriteHTTPError(w, types.NewHTTPError(http.StatusInternalServerError, "Failed to save session", err))
 		return
 	}
@@ -436,7 +441,9 @@ func (h *Handlers) stopExpiredImpersonation(w http.ResponseWriter, r *http.Reque
 	session.Values["user_id"] = originalAdminIDStr
 	delete(session.Values, "impersonation_state")
 	delete(session.Values, "original_user_id")
-	session.Save(r, w)
+	if err := h.sessionStore.Renew(r, w, session); err != nil {
+		log.Error().Err(err).Msg("Failed to save session during expired impersonation cleanup")
+	}
 
 	log.Warn().
 		Str("admin_id", originalAdminID.String()).

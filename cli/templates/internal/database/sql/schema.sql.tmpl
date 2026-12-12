@@ -73,17 +73,19 @@ CREATE TABLE IF NOT EXISTS notifications (
 CREATE INDEX IF NOT EXISTS idx_notifications_user_id ON notifications(user_id);
 CREATE INDEX IF NOT EXISTS idx_notifications_read ON notifications(user_id, read);
 
--- Sessions table. Managed here (rather than left to sqlitestore's lazy
+-- Sessions table. Declared here (rather than left to sqlitestore's own
 -- CREATE TABLE IF NOT EXISTS) so squibble's schema digest stays stable: otherwise
 -- the table appears at runtime and any second process opening the database (e.g.
--- the worker, or a restarted server) fails schema validation. The column
--- definitions must match github.com/michaeljs1990/sqlitestore exactly.
+-- the worker, or a restarted server) fails schema validation. It must stay the
+-- output of sqlitestore.Schema("sessions"), from github.com/juanfont/sqlitestore.
 CREATE TABLE IF NOT EXISTS sessions (
-    id INTEGER PRIMARY KEY,
-    session_data LONGBLOB,
-    created_on TIMESTAMP DEFAULT 0,
-    modified_on TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    expires_on TIMESTAMP DEFAULT 0
+    id TEXT PRIMARY KEY,
+    prev_id TEXT,
+    data TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL
 );
+CREATE INDEX IF NOT EXISTS idx_sessions_expires_at ON sessions(expires_at);
+CREATE INDEX IF NOT EXISTS idx_sessions_prev_id ON sessions(prev_id);
 
 -- Add your application-specific tables below
