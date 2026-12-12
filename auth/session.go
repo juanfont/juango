@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/gorilla/sessions"
 	"github.com/rs/zerolog/log"
 
 	"github.com/juanfont/juango/types"
@@ -148,20 +149,27 @@ func (m *SessionMiddleware) RequireAuth(next http.HandlerFunc) http.HandlerFunc 
 		}
 
 		ctx := context.WithValue(r.Context(), ContextKeyUser, user)
-
-		// Add impersonation state to context if active
-		session, _ := m.sessionStore.Get(r, m.cookieName)
-		if session != nil {
-			if impState, ok := session.Values["impersonation_state"].(types.ImpersonationState); ok && impState.Enabled {
-				if !impState.IsExpired(m.adminModeTimeout) {
-					ctx = context.WithValue(ctx, ContextKeyImpersonationState, impState)
-					ctx = context.WithValue(ctx, ContextKeyOriginalAdminID, impState.OriginalAdminID)
-				}
-			}
+		if session, _ := m.sessionStore.Get(r, m.cookieName); session != nil {
+			ctx = withImpersonation(ctx, session)
 		}
 
 		next.ServeHTTP(w, r.WithContext(ctx))
 	}
+}
+
+// withImpersonation marks ctx as an impersonated request when the session is in an
+// impersonation. Whether the impersonation is still good was decided once, when the
+// request was authenticated. A request let through as the impersonated user always
+// carries the mark: checking the clock again here would let one through unmarked at
+// the moment the impersonation runs out, and what follows would take it for the
+// user's own.
+func withImpersonation(ctx context.Context, session *sessions.Session) context.Context {
+	impState, ok := session.Values["impersonation_state"].(types.ImpersonationState)
+	if !ok || !impState.Enabled {
+		return ctx
+	}
+	ctx = context.WithValue(ctx, ContextKeyImpersonationState, impState)
+	return context.WithValue(ctx, ContextKeyOriginalAdminID, impState.OriginalAdminID)
 }
 
 // RequireAuthHandler wraps an http.Handler with authentication.
@@ -175,15 +183,8 @@ func (m *SessionMiddleware) RequireAuthHandler(next http.Handler) http.Handler {
 		}
 
 		ctx := context.WithValue(r.Context(), ContextKeyUser, user)
-
-		session, _ := m.sessionStore.Get(r, m.cookieName)
-		if session != nil {
-			if impState, ok := session.Values["impersonation_state"].(types.ImpersonationState); ok && impState.Enabled {
-				if !impState.IsExpired(m.adminModeTimeout) {
-					ctx = context.WithValue(ctx, ContextKeyImpersonationState, impState)
-					ctx = context.WithValue(ctx, ContextKeyOriginalAdminID, impState.OriginalAdminID)
-				}
-			}
+		if session, _ := m.sessionStore.Get(r, m.cookieName); session != nil {
+			ctx = withImpersonation(ctx, session)
 		}
 
 		next.ServeHTTP(w, r.WithContext(ctx))

@@ -227,3 +227,34 @@ func TestRequireAuthClearsExpiredImpersonation(t *testing.T) {
 		t.Errorf("user_id = %v, want the original admin %s", got, admin.ID)
 	}
 }
+
+// Whether an impersonation is still good is decided once, when the request is
+// authenticated. A request that got through as the impersonated user carries the
+// mark even if the impersonation ran out a moment later: without it, what follows
+// would take the request for the user's own, and write the audit log in their name.
+func TestRequestLetThroughAsImpersonatedIsAlwaysMarked(t *testing.T) {
+	admin, target := uuid.New(), uuid.New()
+	session := sessions.NewSession(newTestStore(t), testCookieName)
+	session.Values["impersonation_state"] = types.ImpersonationState{
+		Enabled:         true,
+		Since:           time.Now().Add(-time.Hour), // ran out since the request was authenticated
+		TargetUserID:    target,
+		TargetUserEmail: "user@test.local",
+		OriginalAdminID: admin,
+	}
+
+	ctx := withImpersonation(context.Background(), session)
+
+	if id, _, impersonating := GetImpersonationContext(ctx); !impersonating || id != target {
+		t.Errorf("impersonating = %v as %s, want the request marked as impersonating %s", impersonating, id, target)
+	}
+	if got := GetActorIDForAudit(ctx); got != admin {
+		t.Errorf("audit actor = %s, want the admin %s", got, admin)
+	}
+
+	// A session that is not in an impersonation leaves the request unmarked.
+	plain := sessions.NewSession(newTestStore(t), testCookieName)
+	if _, _, impersonating := GetImpersonationContext(withImpersonation(context.Background(), plain)); impersonating {
+		t.Error("a request outside an impersonation is marked as one")
+	}
+}
