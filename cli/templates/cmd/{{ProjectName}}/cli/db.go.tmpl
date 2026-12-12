@@ -8,10 +8,10 @@ import (
 	"github.com/rs/zerolog"
 	"github.com/rs/zerolog/log"
 	"github.com/spf13/cobra"
+
 	"{{.ModulePath}}/internal/database"
 	"{{.ModulePath}}/internal/types"
-
-	juangotypes "github.com/juanfont/juango/types"
+	juangotypes "{{.ModulePath}}/internal/web/types"
 )
 
 var dbFlags struct {

@@ -6,10 +6,11 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/gorilla/mux"
+	"github.com/rs/zerolog/log"
+
 	"github.com/juanfont/juango/auth"
 	"github.com/juanfont/juango/clientip"
 	"github.com/juanfont/juango/types"
-	"github.com/rs/zerolog/log"
 )
 
 // AdminAPIHandlers provides HTTP handlers for admin user and audit log APIs.

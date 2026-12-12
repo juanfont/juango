@@ -8,10 +8,11 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/juanfont/juango/database"
-	juangotypes "github.com/juanfont/juango/types"
 	"github.com/jmoiron/sqlx"
 	"github.com/tailscale/squibble"
+
+	"{{.ModulePath}}/internal/web/database"
+	juangotypes "{{.ModulePath}}/internal/web/types"
 )
 
 //go:embed sql/schema.sql

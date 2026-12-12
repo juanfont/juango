@@ -13,10 +13,11 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/gorilla/sessions"
-	"github.com/juanfont/juango/auth"
-	"github.com/juanfont/juango/types"
 	"github.com/juanfont/sqlitestore"
 	_ "modernc.org/sqlite"
+
+	"github.com/juanfont/juango/auth"
+	"github.com/juanfont/juango/types"
 )
 
 func init() {

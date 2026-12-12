@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/gorilla/sessions"
+
 	"github.com/juanfont/juango/types"
 )
 

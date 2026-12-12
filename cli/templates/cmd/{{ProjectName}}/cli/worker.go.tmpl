@@ -6,13 +6,14 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/juanfont/juango/tasks"
 	"github.com/rs/zerolog"
 	"github.com/rs/zerolog/log"
 	"github.com/spf13/cobra"
+
 	"{{.ModulePath}}/internal/database"
 	internalTasks "{{.ModulePath}}/internal/tasks"
 	"{{.ModulePath}}/internal/types"
+	"{{.ModulePath}}/internal/web/tasks"
 )
 
 var workerFlags struct {

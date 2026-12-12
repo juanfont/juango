@@ -17,10 +17,11 @@ import (
 	"github.com/coreos/go-oidc/v3/oidc"
 	"github.com/google/uuid"
 	"github.com/gorilla/sessions"
-	"github.com/juanfont/juango/clientip"
-	"github.com/juanfont/juango/types"
 	"github.com/rs/zerolog/log"
 	"golang.org/x/oauth2"
+
+	"github.com/juanfont/juango/clientip"
+	"github.com/juanfont/juango/types"
 )
 
 const (

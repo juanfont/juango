@@ -357,6 +357,14 @@ func TestScaffoldingProjectStructure(t *testing.T) {
 		"internal/database/sql",
 		"internal/tasks",
 		"internal/types",
+		"internal/web/admin",
+		"internal/web/auth",
+		"internal/web/clientip",
+		"internal/web/database",
+		"internal/web/frontend",
+		"internal/web/middleware",
+		"internal/web/tasks",
+		"internal/web/types",
 		"frontend/src",
 		"frontend/src/components",
 		"frontend/src/pages",
@@ -374,6 +382,7 @@ func TestScaffoldingProjectStructure(t *testing.T) {
 	// Check required files
 	requiredFiles := []string{
 		"go.mod",
+		"go.sum",
 		"app.go",
 		"config.example.yml",
 		".gitignore",
@@ -396,6 +405,10 @@ func TestScaffoldingProjectStructure(t *testing.T) {
 		"internal/tasks/registry.go",
 		"internal/tasks/dummy.go",
 		"internal/types/config.go",
+		"internal/web/doc.go",
+		"internal/web/LICENSE",
+		"internal/web/auth/session.go",
+		"internal/web/auth/session_test.go",
 		"frontend/package.json",
 		"frontend/vite.config.ts",
 		"frontend/tsconfig.json",
@@ -447,24 +460,8 @@ func TestScaffoldingFullBuild(t *testing.T) {
 		t.Fatalf("juango init failed: %v\n%s", err, output)
 	}
 
-	// Add replace directive for local juango
+	// What init left is built as it is: nothing is added to go.mod first.
 	projectDir := filepath.Join(tmpDir, "testapp")
-	goModPath := filepath.Join(projectDir, "go.mod")
-	goModContent, err := os.ReadFile(goModPath)
-	if err != nil {
-		t.Fatalf("Failed to read go.mod: %v", err)
-	}
-	replaceDirective := "\nreplace github.com/juanfont/juango => " + projectRoot() + "\n"
-	if err := os.WriteFile(goModPath, append(goModContent, []byte(replaceDirective)...), 0644); err != nil {
-		t.Fatalf("Failed to update go.mod: %v", err)
-	}
-
-	// Run go mod tidy
-	tidyCmd := exec.Command("go", "mod", "tidy")
-	tidyCmd.Dir = projectDir
-	if output, err := tidyCmd.CombinedOutput(); err != nil {
-		t.Fatalf("go mod tidy failed: %v\n%s", err, output)
-	}
 
 	// Build frontend
 	npmBuildCmd := exec.Command("npm", "run", "build")
@@ -497,6 +494,54 @@ func TestScaffoldingFullBuild(t *testing.T) {
 	binaryPath := filepath.Join(tmpDir, "testapp", "testapp")
 	if _, err := os.Stat(binaryPath); os.IsNotExist(err) {
 		t.Error("testapp binary not created after build")
+	}
+
+	// The project has its own copy of the frame, and the copy's tests pass there.
+	for _, args := range [][]string{
+		{"vet", "./cmd/...", "./internal/...", "."},
+		{"test", "./cmd/...", "./internal/...", "."},
+		{"mod", "tidy", "-diff"},
+	} {
+		cmd := exec.Command("go", args...)
+		cmd.Dir = projectDir
+		if output, err := cmd.CombinedOutput(); err != nil {
+			t.Errorf("go %s failed in the generated project: %v\n%s", strings.Join(args, " "), err, output)
+		}
+	}
+
+	// Nothing in it depends on juango.
+	err = filepath.WalkDir(projectDir, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			if d.Name() == "node_modules" {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		// An import in Go source, a requirement in go.mod, a checksum in go.sum.
+		var dependency string
+		switch name := d.Name(); {
+		case strings.HasSuffix(name, ".go"):
+			dependency = `"github.com/juanfont/juango`
+		case name == "go.mod", name == "go.sum":
+			dependency = "github.com/juanfont/juango "
+		default:
+			return nil
+		}
+		content, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		if strings.Contains(string(content), dependency) {
+			rel, _ := filepath.Rel(projectDir, path)
+			t.Errorf("%s depends on juango", rel)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("walking the generated project: %v", err)
 	}
 }
 
@@ -678,23 +723,7 @@ func TestScaffoldingHyphenatedName(t *testing.T) {
 		t.Fatalf("juango init failed: %v\n%s", err, output)
 	}
 
-	// Add replace directive for local juango
 	projectDir := filepath.Join(tmpDir, projectName)
-	goModPath := filepath.Join(projectDir, "go.mod")
-	goModContent, err := os.ReadFile(goModPath)
-	if err != nil {
-		t.Fatalf("Failed to read go.mod: %v", err)
-	}
-	replaceDirective := "\nreplace github.com/juanfont/juango => " + projectRoot() + "\n"
-	if err := os.WriteFile(goModPath, append(goModContent, []byte(replaceDirective)...), 0644); err != nil {
-		t.Fatalf("Failed to update go.mod: %v", err)
-	}
-
-	tidyCmd := exec.Command("go", "mod", "tidy")
-	tidyCmd.Dir = projectDir
-	if output, err := tidyCmd.CombinedOutput(); err != nil {
-		t.Fatalf("go mod tidy failed: %v\n%s", err, output)
-	}
 
 	// The backend embeds frontend/dist; a placeholder stands in for a frontend build.
 	distDir := filepath.Join(projectDir, "frontend", "dist")
@@ -761,24 +790,6 @@ func TestScaffoldingWithMockOIDC(t *testing.T) {
 	npmBuildCmd.Dir = filepath.Join(projectDir, "frontend")
 	if output, err := npmBuildCmd.CombinedOutput(); err != nil {
 		t.Fatalf("npm run build failed: %v\n%s", err, output)
-	}
-
-	// Add replace directive for local juango
-	goModPath := filepath.Join(projectDir, "go.mod")
-	goModContent, err := os.ReadFile(goModPath)
-	if err != nil {
-		t.Fatalf("Failed to read go.mod: %v", err)
-	}
-	replaceDirective := "\nreplace github.com/juanfont/juango => " + projectRoot() + "\n"
-	if err := os.WriteFile(goModPath, append(goModContent, []byte(replaceDirective)...), 0644); err != nil {
-		t.Fatalf("Failed to update go.mod: %v", err)
-	}
-
-	// Run go mod tidy
-	tidyCmd := exec.Command("go", "mod", "tidy")
-	tidyCmd.Dir = projectDir
-	if output, err := tidyCmd.CombinedOutput(); err != nil {
-		t.Fatalf("go mod tidy failed: %v\n%s", err, output)
 	}
 
 	// Build the app

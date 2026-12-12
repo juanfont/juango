@@ -2,7 +2,9 @@
 
 > Like Django, but made by Juan in Go.
 
-A scaffolding CLI and reusable libraries for building Go + Vite/React web applications with batteries included: OIDC authentication, session management, admin mode, audit logging, and more.
+A scaffolding CLI for building Go + Vite/React web applications with batteries included: OIDC authentication, session management, admin mode, audit logging, and more.
+
+Each project it generates carries its own copy of that code and does not depend on juango afterwards. juango can change, or go away, and the project still builds.
 
 ## Disclaimer
 
@@ -11,9 +13,10 @@ This project has been created with [Claude](https://claude.ai) (Anthropic's AI a
 ## Features
 
 - **CLI scaffolding** - `juango init myapp` creates a complete project structure
+- **Yours to change** - The project owns its copy of the frame, in `internal/web`, with its tests
 - **OIDC authentication** - Plug-and-play with any OIDC provider (Entra ID, Okta, Auth0, etc.)
 - **Explicit admins** - Signing in makes nobody an admin; `make-admin <email>` grants the first one
-- **Session management** - Secure cookie-based sessions with SQLite backend
+- **Session management** - Sessions in SQLite ([sqlitestore](https://github.com/juanfont/sqlitestore)), renewed at login and ended at logout
 - **Admin mode** - Time-limited elevated privileges with audit logging
 - **User impersonation** - Debug issues as another user (admin only)
 - **Admin API** - User management, stats, and audit log querying with filtering/pagination
@@ -83,8 +86,17 @@ myapp/
 │   ├── tasks/
 │   │   ├── registry.go       # Task handler registration
 │   │   └── dummy.go          # Example task
-│   └── types/
-│       └── config.go         # Configuration struct
+│   ├── types/
+│   │   └── config.go         # Configuration struct
+│   └── web/                  # The project's copy of the juango frame
+│       ├── admin/            # Admin mode, impersonation, admin API, health
+│       ├── auth/             # OIDC sign-in and session middleware
+│       ├── clientip/         # Client address behind trusted proxies
+│       ├── database/         # SQLite, schema checks, users, audit log
+│       ├── frontend/         # SPA serving (Vite proxy in dev, embedded in prod)
+│       ├── middleware/       # Logging, metrics, recovery, frame headers
+│       ├── tasks/            # Asynq client and server
+│       └── types/            # Users, audit log, errors, nullable types
 ├── frontend/
 │   ├── src/
 │   │   ├── App.tsx           # React app
@@ -98,7 +110,7 @@ myapp/
 ├── app.go                    # Main application
 ├── justfile                  # Dev commands (dev, build, serve, worker, test)
 ├── AGENTS.md                 # Guidance for AI coding agents
-├── go.mod
+├── go.mod                    # No juango in it
 ├── config.example.yml
 └── .gitignore
 ```
@@ -200,16 +212,25 @@ and a reachable Redis. Register handlers in `internal/tasks/registry.go`.
 myapp worker -c config.yml
 ```
 
-## Go Library
+## The Frame
 
-The `github.com/juanfont/juango` module provides reusable packages:
+`juango init` copies these packages into the project's `internal/web/`, tests
+included, with their imports rewritten to the project's module. From then on they
+belong to the project: change them as it needs. Nothing updates the copy, and
+`go.mod` starts from the dependency versions the packages were tested with.
 
-### `juango/frontend`
+They live in this repository as ordinary packages, where they are built and
+tested, but they are not a library to import: there is no promise that they stay
+compatible from one release to the next.
+
+The examples below use `github.com/you/myapp` as the project's module.
+
+### `internal/web/frontend`
 
 SPA serving with automatic dev/prod detection.
 
 ```go
-import "github.com/juanfont/juango/frontend"
+import "github.com/you/myapp/internal/web/frontend"
 
 //go:embed frontend/dist
 var frontendFS embed.FS
@@ -220,12 +241,12 @@ func main() {
 }
 ```
 
-### `juango/auth`
+### `internal/web/auth`
 
 OIDC authentication and session middleware.
 
 ```go
-import "github.com/juanfont/juango/auth"
+import "github.com/you/myapp/internal/web/auth"
 
 // Create OIDC provider
 provider, _ := auth.NewOIDCProvider(ctx, auth.OIDCProviderConfig{
@@ -236,6 +257,9 @@ provider, _ := auth.NewOIDCProvider(ctx, auth.OIDCProviderConfig{
         ClientSecret: "your-client-secret",
     },
 })
+
+// sessionStore is an auth.SessionStore: a gorilla/sessions store that can also Renew
+// and Delete a session, such as github.com/juanfont/sqlitestore.
 
 // Setup handlers
 handlers := auth.NewOIDCHandlers(provider, sessionStore, "session", userStore, auditLogger)
@@ -256,12 +280,12 @@ router.HandleFunc("/api/admin-only", middleware.RequireAuth(middleware.RequireAd
 - `auth.AdminUserStore` - Extends UserStore with `GetAllUsers`, `GetUserByEmail`, `UpdateUser`, `CountUsers`, `CountAdminUsers`, `CountActiveUsers`, `CountNewUsers`
 - `auth.AdminAuditStore` - Extends AuditLogger with `GetAuditLogs`, `CountAuditLogs`, `GetDistinctActions`, `GetDistinctResourceTypes`
 
-### `juango/admin`
+### `internal/web/admin`
 
 Admin mode, impersonation, user management API, audit log API, and health check.
 
 ```go
-import "github.com/juanfont/juango/admin"
+import "github.com/you/myapp/internal/web/admin"
 
 // Admin mode and impersonation
 handlers := admin.NewHandlers(sessionStore, "session", userStore, auditLogger, 30*time.Minute)
@@ -289,12 +313,12 @@ healthHandler := admin.NewHealthHandler(database) // database implements admin.D
 router.HandleFunc("/api/health", healthHandler.ServeHTTP).Methods("GET")
 ```
 
-### `juango/middleware`
+### `internal/web/middleware`
 
 Common HTTP middleware.
 
 ```go
-import "github.com/juanfont/juango/middleware"
+import "github.com/you/myapp/internal/web/middleware"
 
 router.Use(middleware.Logging(logger))    // Request logging with zerolog
 router.Use(middleware.Metrics())          // Prometheus metrics
@@ -303,14 +327,14 @@ router.Use(middleware.NoFrames())         // Keep pages out of other sites' fram
 router.Use(middleware.CORS(nil))          // CORS (nil = permissive defaults)
 ```
 
-### `juango/clientip`
+### `internal/web/clientip`
 
 The address of the client behind a reverse proxy. `X-Forwarded-For` is read only
 when the peer is a trusted proxy, and from the right, the end a proxy appends to.
 `X-Real-IP` is never read. Audit records use it.
 
 ```go
-import "github.com/juanfont/juango/clientip"
+import "github.com/you/myapp/internal/web/clientip"
 
 resolver, err := clientip.NewClientIP(config.TrustedProxies) // empty means loopback
 router.Use(resolver.Middleware)                              // resolve once per request
@@ -318,12 +342,12 @@ router.Use(resolver.Middleware)                              // resolve once per
 ip := clientip.FromRequest(r) // in a handler; the peer address if the middleware didn't run
 ```
 
-### `juango/database`
+### `internal/web/database`
 
 SQLite helpers with WAL mode and migrations.
 
 ```go
-import "github.com/juanfont/juango/database"
+import "github.com/you/myapp/internal/web/database"
 
 //go:embed sql/schema.sql
 var schema string
@@ -342,12 +366,12 @@ db.WithTx(ctx, func(tx *sqlx.Tx) error {
 })
 ```
 
-### `juango/tasks`
+### `internal/web/tasks`
 
 Asynq task queue wrappers.
 
 ```go
-import "github.com/juanfont/juango/tasks"
+import "github.com/you/myapp/internal/web/tasks"
 
 // Client (enqueue tasks): NewClient(redisAddr, redisPassword, redisDB)
 client := tasks.NewClient("localhost:6379", "", 0)
@@ -361,12 +385,12 @@ server.HandleFunc("email:send", handleSendEmail)
 server.Run() // blocks until shutdown
 ```
 
-### `juango/types`
+### `internal/web/types`
 
 Common types used across packages.
 
 ```go
-import "github.com/juanfont/juango/types"
+import "github.com/you/myapp/internal/web/types"
 
 // Core types
 // types.User, types.OIDCClaims, types.OIDCConfig
@@ -522,7 +546,7 @@ a generated project with `just test` (or `npm test` in `frontend/`).
 
 - **API Tests**: Session management, OIDC flow (verified authenticated), protected endpoints, logout, health endpoint, `make-admin`, `?next=` after login, security headers, client address in the audit log
 - **Browser Tests**: Real headless-Chrome login flow, asserting an authenticated session
-- **Scaffolding Tests**: Project structure, module path handling, frontend deps/imports, full build, frontend Vitest run, mock OIDC end-to-end
+- **Scaffolding Tests**: Project structure, module path handling, frontend deps/imports, full build with no dependency on juango, the copied frame's own tests, frontend Vitest run, mock OIDC end-to-end
 - **Background Tasks**: Worker processes an enqueued task (against Redis)
 - **Smoke (CI + local)**: The whole path in one container — scaffold → build → serve → worker
 

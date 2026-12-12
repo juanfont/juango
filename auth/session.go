@@ -6,8 +6,9 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/juanfont/juango/types"
 	"github.com/rs/zerolog/log"
+
+	"github.com/juanfont/juango/types"
 )
 
 // ContextKey is a custom type for context keys to avoid collisions.

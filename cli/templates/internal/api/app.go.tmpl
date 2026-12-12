@@ -6,16 +6,17 @@ import (
 	"time"
 
 	"github.com/gorilla/mux"
-	"github.com/juanfont/juango/admin"
-	"github.com/juanfont/juango/auth"
-	"github.com/juanfont/juango/clientip"
-	"github.com/juanfont/juango/tasks"
-	juangotypes "github.com/juanfont/juango/types"
 	"github.com/juanfont/sqlitestore"
 	"github.com/rs/zerolog"
 	"github.com/rs/zerolog/log"
+
 	"{{.ModulePath}}/internal/database"
 	"{{.ModulePath}}/internal/types"
+	"{{.ModulePath}}/internal/web/admin"
+	"{{.ModulePath}}/internal/web/auth"
+	"{{.ModulePath}}/internal/web/clientip"
+	"{{.ModulePath}}/internal/web/tasks"
+	juangotypes "{{.ModulePath}}/internal/web/types"
 )
 
 type App struct {

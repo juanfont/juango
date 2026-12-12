@@ -198,26 +198,6 @@ logging:
 		return fmt.Errorf("failed to write index.html: %w", err)
 	}
 
-	// Add replace directive for local juango
-	fmt.Println("Configuring go.mod...")
-	goModPath := filepath.Join(projectDir, "go.mod")
-	goModContent, err := os.ReadFile(goModPath)
-	if err != nil {
-		return fmt.Errorf("failed to read go.mod: %w", err)
-	}
-	replaceDirective := fmt.Sprintf("\nreplace github.com/juanfont/juango => %s\n", projectRoot())
-	if err := os.WriteFile(goModPath, append(goModContent, []byte(replaceDirective)...), 0644); err != nil {
-		return fmt.Errorf("failed to update go.mod: %w", err)
-	}
-
-	// Run go mod tidy
-	fmt.Println("Running go mod tidy...")
-	tidyCmd := exec.Command("go", "mod", "tidy")
-	tidyCmd.Dir = projectDir
-	if output, err := tidyCmd.CombinedOutput(); err != nil {
-		return fmt.Errorf("failed to run go mod tidy: %w\n%s", err, output)
-	}
-
 	// Build the project
 	fmt.Println("Building test project...")
 	projectBin := filepath.Join(projectDir, projectName)

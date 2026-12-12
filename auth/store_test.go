@@ -11,9 +11,10 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/gorilla/sessions"
-	"github.com/juanfont/juango/types"
 	"github.com/juanfont/sqlitestore"
 	_ "modernc.org/sqlite"
+
+	"github.com/juanfont/juango/types"
 )
 
 // newTestStore is a session store on a SQLite file of the test's own.

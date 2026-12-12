@@ -11,12 +11,13 @@ import (
 	"os"
 
 	"github.com/jmoiron/sqlx"
-	"github.com/juanfont/juango/database/sqliteconfig"
-	"github.com/juanfont/juango/types"
 	"github.com/rs/zerolog/log"
 	"github.com/tailscale/squibble"
 
 	_ "modernc.org/sqlite"
+
+	"github.com/juanfont/juango/database/sqliteconfig"
+	"github.com/juanfont/juango/types"
 )
 
 // Database errors.

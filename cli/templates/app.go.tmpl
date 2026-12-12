@@ -7,14 +7,15 @@ import (
 	"time"
 
 	"github.com/gorilla/mux"
-	"github.com/juanfont/juango/frontend"
-	"github.com/juanfont/juango/middleware"
-	"github.com/juanfont/juango/tasks"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"github.com/rs/zerolog/log"
+
 	"{{.ModulePath}}/internal/api"
 	"{{.ModulePath}}/internal/database"
 	"{{.ModulePath}}/internal/types"
+	"{{.ModulePath}}/internal/web/frontend"
+	"{{.ModulePath}}/internal/web/middleware"
+	"{{.ModulePath}}/internal/web/tasks"
 )
 
 //go:embed frontend/dist/*

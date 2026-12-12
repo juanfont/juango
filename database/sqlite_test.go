@@ -8,9 +8,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tailscale/squibble"
+
 	"github.com/juanfont/juango/database/sqliteconfig"
 	"github.com/juanfont/juango/types"
-	"github.com/tailscale/squibble"
 )
 
 const (

@@ -3,6 +3,7 @@ package cli
 
 import (
 	"fmt"
+	"io/fs"
 	"os"
 
 	"github.com/spf13/cobra"
@@ -17,12 +18,14 @@ using Go for the backend and Vite/React for the frontend.
 It provides:
   - Project scaffolding with 'juango init'
   - Development server with 'juango dev'
-  - Reusable Go libraries for common patterns (auth, admin, database, etc.)
-  - React components and utilities via @juango/ui`,
+  - Sign-in, sessions, admin mode and an audit log, as code each project owns`,
 }
 
-// Execute runs the root command.
-func Execute() {
+// Execute runs the root command. source is the module's own source, which init copies
+// into the projects it generates.
+func Execute(source fs.FS) {
+	frame = source
+
 	if err := rootCmd.Execute(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)

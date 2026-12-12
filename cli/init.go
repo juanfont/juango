@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"embed"
 	"errors"
 	"fmt"
@@ -31,7 +32,7 @@ var initCmd = &cobra.Command{
 	Use:   "init <project-name>",
 	Short: "Create a new juango project",
 	Long: `Creates a new full-stack web application with:
-  - Go backend using juango libraries
+  - Go backend, with its own copy of juango's packages in internal/web
   - Vite/React frontend
   - SQLite database with WAL mode
   - OIDC authentication ready
@@ -67,7 +68,7 @@ type TemplateData struct {
 	ProjectNameLower string // Lowercase version
 	ProjectNameUpper string // Uppercase version
 	PackageName      string // Go package name of the project's root package
-	JuangoVersion    string // CLI version for go.mod template
+	JuangoVersion    string // CLI version, named where the frame's copy says what it came from
 }
 
 // newTemplateData builds the data every template is rendered with.
@@ -234,6 +235,12 @@ func generateProject(projectDir string, data TemplateData) ([]string, error) {
 	if err := walkTemplates(root, "templates", "", data, entries, &kept); err != nil {
 		return nil, err
 	}
+	if err := copyFrame(root, data.ModulePath, &kept); err != nil {
+		return nil, err
+	}
+	if err := writeGoMod(root, data.ModulePath, &kept); err != nil {
+		return nil, err
+	}
 	slices.Sort(kept)
 
 	return kept, nil
@@ -306,6 +313,14 @@ func processTemplate(root *os.Root, srcPath, dstPath string, data TemplateData) 
 		dstPath = strings.TrimSuffix(dstPath, ".tmpl")
 	}
 
+	if tmpl != nil {
+		var rendered bytes.Buffer
+		if err := tmpl.Execute(&rendered, data); err != nil {
+			return false, err
+		}
+		content = rendered.Bytes()
+	}
+
 	// The embedded templates carry no file modes, and the justfile runs its scripts
 	// directly.
 	mode := os.FileMode(0644)
@@ -313,6 +328,12 @@ func processTemplate(root *os.Root, srcPath, dstPath string, data TemplateData) 
 		mode = 0755
 	}
 
+	return writeNew(root, dstPath, mode, content)
+}
+
+// writeNew writes content to dstPath, relative to root, and reports whether it did. It
+// does not when something is already there.
+func writeNew(root *os.Root, dstPath string, mode os.FileMode, content []byte) (bool, error) {
 	// O_EXCL creates the file or fails: it never truncates a file that is there, and
 	// never follows a symlink that is there to write somewhere else.
 	f, err := root.OpenFile(dstPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
@@ -323,11 +344,7 @@ func processTemplate(root *os.Root, srcPath, dstPath string, data TemplateData) 
 		return false, err
 	}
 
-	if tmpl != nil {
-		err = tmpl.Execute(f, data)
-	} else {
-		_, err = f.Write(content)
-	}
+	_, err = f.Write(content)
 	if closeErr := f.Close(); err == nil {
 		err = closeErr
 	}

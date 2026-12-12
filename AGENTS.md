@@ -7,7 +7,7 @@ bootstrap a brand-new project from it.
 
 ## What juango is
 
-juango is a scaffolding CLI plus a set of reusable Go libraries for building
+juango is a scaffolding CLI for building
 Go + Vite/React web apps with batteries included: OIDC authentication, cookie
 sessions (SQLite-backed), admin mode with audit logging, user impersonation, an
 admin API/UI, a health endpoint, and optional Redis-backed background tasks
@@ -15,8 +15,17 @@ admin API/UI, a health endpoint, and optional Redis-backed background tasks
 
 Use it when a user wants to start a new full-stack web app and would otherwise
 hand-roll auth, sessions, admin tooling, and frontend/backend wiring. It is *not*
-a library you bolt onto an existing app; `juango init` generates a fresh project
-that then imports the `github.com/juanfont/juango` libraries.
+a library you bolt onto an existing app, and a generated project does not import
+it: `juango init` copies the frame (`admin`, `auth`, `clientip`, `database`,
+`frontend`, `middleware`, `tasks`, `types`) into the project's `internal/web/`,
+tests included, with imports rewritten to the project's module. The copy belongs
+to the project; nothing updates it afterwards.
+
+In this repo those packages are the single source of what gets copied. `main.go`
+embeds them, with `go.mod`, `go.sum` and `LICENSE`, and `cli/frame.go` copies
+them. Keep their imports of each other in a group of their own, after the
+third-party ones: the copy only changes the import path, and a test checks the
+result is still gofmt-formatted.
 
 Current CLI version: see `cli/version.go` (`Version`).
 
@@ -60,6 +69,8 @@ juango init acme-portal -m github.com/acme/acme-portal -p 8080 -d "Acme internal
 ```
 
 `init` generates the project, runs `npm install` in `frontend/`, then `go mod tidy`.
+The project's `go.mod` is juango's own under the project's module path, so it starts
+from the versions the frame was tested with; `tidy` drops what only the CLI needs.
 
 ## Greenfield workflow (after init)
 
@@ -98,7 +109,8 @@ go run ./cmd/acme-portal make-admin -c config.yml <email>
 │   ├── api/                # HTTP app: route registration + your handlers (app.go)
 │   ├── database/           # DB wrapper + sql/schema.sql (squibble-managed)
 │   ├── tasks/              # Background task definitions + handler registry
-│   └── types/              # Config struct + viper loading
+│   ├── types/              # Config struct + viper loading
+│   └── web/                # The project's own copy of the juango frame
 ├── frontend/               # Vite/React SPA (pages, components, contexts, lib)
 ├── app.go                  # Wires config -> DB -> API -> server
 ├── config.example.yml      # Copy to config.yml
@@ -143,6 +155,10 @@ for manual testing.
 - **Signing in makes nobody an admin.** The first admin is made by hand, after
   their first sign-in: `<name> make-admin -c config.yml <email>`. `serve` logs a
   warning while there is none.
+- **Sessions change ID when their rights change.** Login, admin mode on and off,
+  and impersonation start, stop and expiry call the store's `Renew`; logout calls
+  `Delete`. Never log out by removing values and saving. The store is
+  `github.com/juanfont/sqlitestore`, the one piece a generated project imports.
 - **Client addresses come from `clientip`.** `X-Forwarded-For` is believed only
   from `trusted_proxies` (default loopback). Read the address with
   `clientip.FromRequest(r)`, never from the header.

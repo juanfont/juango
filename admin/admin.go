@@ -10,10 +10,11 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/gorilla/sessions"
+	"github.com/rs/zerolog/log"
+
 	"github.com/juanfont/juango/auth"
 	"github.com/juanfont/juango/clientip"
 	"github.com/juanfont/juango/types"
-	"github.com/rs/zerolog/log"
 )
 
 // Handlers provides HTTP handlers for admin mode and impersonation.
