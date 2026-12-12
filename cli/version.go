@@ -8,7 +8,7 @@ import (
 
 var (
 	// Version is set at build time
-	Version = "0.5.0"
+	Version = "0.6.0"
 	// Commit is set at build time
 	Commit = "unknown"
 )
